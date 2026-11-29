@@ -4,7 +4,11 @@ import {
 	formatElapsed,
 	formatTime,
 } from "@aomc-server/block-ui/format";
-import { type FileConflictMode, fileNameKey } from "@blockmap/shared/files";
+import {
+	type FileConflictMode,
+	fileNameKey,
+	videoType,
+} from "@blockmap/shared/files";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, attempt, loginUrl, ok, showNotice } from "../api";
@@ -545,7 +549,12 @@ function Library(props: { names: string[]; go: Go }) {
 								{tree.files.map((f) => (
 									<tr key={`f${f.id}`}>
 										<td class="file-name">
-											<a href={f.url} download={f.name}>
+											<a
+												href={f.url}
+												{...(videoType(f.name)
+													? { target: "_blank", rel: "noopener" }
+													: { download: f.name })}
+											>
 												<PixelIcon name="file" size={20} />
 												<span>{f.name}</span>
 											</a>
@@ -573,6 +582,14 @@ function Library(props: { names: string[]; go: Go }) {
 											<RowMenu
 												actions={[
 													["Copy link", () => void copyLink(f.url)],
+													...(videoType(f.name)
+														? ([
+																[
+																	"Download",
+																	() => location.assign(`${f.url}?download`),
+																],
+															] as [string, () => void][])
+														: []),
 													...(write
 														? ([
 																[

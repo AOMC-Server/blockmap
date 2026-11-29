@@ -84,6 +84,22 @@ export function fileUrl(names: readonly string[], folder = false): string {
 	return `/files${encoded ? `/${encoded}` : ""}${folder ? "/" : ""}`;
 }
 
+/** Videos that browsers can play themselves, by extension; served for viewing, not saving. */
+const VIDEO_TYPES: Record<string, string> = {
+	mp4: "video/mp4",
+	m4v: "video/mp4",
+	webm: "video/webm",
+	mov: "video/quicktime",
+	ogv: "video/ogg",
+};
+
+/** The video type of a file name, or null when it is not a playable video. */
+export function videoType(name: string): string | null {
+	const dot = name.lastIndexOf(".");
+	if (dot <= 0) return null;
+	return VIDEO_TYPES[name.slice(dot + 1).toLowerCase()] ?? null;
+}
+
 export const fileTreeQuerySchema = z.object({
 	path: folderPathSchema("folder to list (case-insensitive)"),
 });

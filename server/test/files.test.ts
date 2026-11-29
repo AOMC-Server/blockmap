@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { videoType } from "@blockmap/shared/files";
 import { createApiToken } from "../src/auth/tokens";
 import { filesDir } from "../src/paths";
 import { contentDisposition, parseRange } from "../src/routes/fileDownloads";
@@ -211,6 +212,24 @@ describe("file library", () => {
 		expect(noRead.status).toBe(403);
 	});
 
+	test("videos play in the browser unless ?download is asked", async () => {
+		const t = await boot();
+		await folder(t, t.mod, "clips");
+		const up = await put(t, t.mod, "/clips", "Base tour.MP4", "0123456789");
+		const url = up.body.file.url as string;
+
+		const view = await t.app.request(url, { headers: t.alice.auth });
+		expect(view.headers.get("content-type")).toBe("video/mp4");
+		expect(view.headers.get("content-disposition")).toStartWith("inline;");
+		expect(view.headers.get("x-content-type-options")).toBe("nosniff");
+
+		const save = await t.app.request(`${url}?download`, {
+			headers: t.alice.auth,
+		});
+		expect(save.headers.get("content-type")).toBe("application/octet-stream");
+		expect(save.headers.get("content-disposition")).toStartWith("attachment;");
+	});
+
 	test("folders and unknown paths are left to the web app", async () => {
 		const dist = makeTempDir("blockmap-dist-");
 		mkdirSync(join(dist, "assets"));
@@ -375,5 +394,16 @@ describe("download helpers", () => {
 		expect(contentDisposition('a "b" é.zip')).toBe(
 			"attachment; filename=\"a _b_ _.zip\"; filename*=UTF-8''a%20%22b%22%20%C3%A9.zip",
 		);
+		expect(contentDisposition("a.mp4", true)).toBe(
+			"inline; filename=\"a.mp4\"; filename*=UTF-8''a.mp4",
+		);
+	});
+
+	test("videoType", () => {
+		expect(videoType("clip.webm")).toBe("video/webm");
+		expect(videoType("Clip.MOV")).toBe("video/quicktime");
+		expect(videoType("world.zip")).toBeNull();
+		expect(videoType("movie.mkv")).toBeNull();
+		expect(videoType(".mp4")).toBeNull();
 	});
 });

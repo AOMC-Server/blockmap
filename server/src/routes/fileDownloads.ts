@@ -1,3 +1,4 @@
+import { videoType } from "@blockmap/shared/files";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { fileEntries } from "../db/schema";
@@ -18,9 +19,9 @@ export function namesOfPath(pathname: string): string[] | null {
 }
 
 /** `filename*` carries the real name; `filename` is a plain fallback for old clients. */
-export function contentDisposition(name: string): string {
+export function contentDisposition(name: string, inline = false): string {
 	const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-	return `attachment; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+	return `${inline ? "inline" : "attachment"}; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 /** The one byte range asked for, as [start, end] inclusive; "invalid" when it can't be served. */
@@ -71,9 +72,13 @@ export const fileDownloadRoutes = new Hono<AppEnv>().get(
 		const file = svc.files.file(entry.hash);
 		if (!(await file.exists())) return c.json({ error: "not found" }, 404);
 		const etag = `"${entry.hash}"`;
+		// Videos play in the browser unless ?download asks to save them.
+		const video =
+			c.req.query("download") === undefined ? videoType(entry.name) : null;
 		const headers: Record<string, string> = {
-			"Content-Type": "application/octet-stream",
-			"Content-Disposition": contentDisposition(entry.name),
+			"Content-Type": video ?? "application/octet-stream",
+			"Content-Disposition": contentDisposition(entry.name, video !== null),
+			"X-Content-Type-Options": "nosniff",
 			"Cache-Control": "private, no-cache",
 			"Accept-Ranges": "bytes",
 			ETag: etag,
