@@ -77,7 +77,7 @@ export function createApp({ db, env, services, fetch: fetchFn }: AppDeps) {
 		.route("/map", legacyTileRoutes)
 		.use(authMiddleware)
 		.use(scopeMiddleware)
-		// Downloads need a login but no map; what is not a file falls through to the web app.
+		// Downloads need a login or a share link, but no map; what is not a file falls through to the web app.
 		.route("/files", fileDownloadRoutes)
 		// The public docs only need the map's name, so they work before a map exists.
 		.get("/api/asyncapi.json", (c) =>

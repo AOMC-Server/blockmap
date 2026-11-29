@@ -43,7 +43,7 @@ export const tags = [
 	{
 		name: "Files",
 		description:
-			"The file library: folders of downloads, such as Voxy data or Xaero presets. Everything in it is for logged-in users only. A file is downloaded from its `url` (`/files/<folder>/<name>`, with the session cookie or a token with `read`); videos the browser can play (`.mp4`, `.m4v`, `.webm`, `.mov`, `.ogv`) are served to be viewed, unless `?download` is added. Moderators may change anything; others only the folders they were given and what is below them.",
+			"The file library: folders of downloads, such as Voxy data or Xaero presets. Everything in it is for logged-in users only. A file is downloaded from its `url` (`/files/<folder>/<name>`, with the session cookie or a token with `read`), or by anyone from its `shareUrl` (the same with a secret `?key=`, for that file only; new versions keep it, renaming, moving or deleting the file ends it); videos the browser can play (`.mp4`, `.m4v`, `.webm`, `.mov`, `.ogv`) are served to be viewed, unless `?download` is added. Moderators may change anything; others only the folders they were given and what is below them.",
 	},
 	{ name: "Admin", description: "Storage, traffic and server statistics" },
 	{ name: "Events", description: "Live updates (server-sent events)" },

@@ -230,6 +230,33 @@ describe("file library", () => {
 		expect(save.headers.get("content-disposition")).toStartWith("attachment;");
 	});
 
+	test("share links work without a login, for that file only", async () => {
+		const t = await boot();
+		await folder(t, t.mod, "clips");
+		const a = await put(t, t.mod, "/clips", "a.mp4", "aaaa");
+		const b = await put(t, t.mod, "/clips", "b.mp4", "bbbb");
+		const share = a.body.file.shareUrl as string;
+		expect(share).toStartWith(`${a.body.file.url}?key=`);
+
+		const anon = await t.app.request(share);
+		expect(anon.status).toBe(200);
+		expect(anon.headers.get("content-type")).toBe("video/mp4");
+		expect(await anon.text()).toBe("aaaa");
+
+		const key = share.split("?key=")[1];
+		const other = await t.app.request(`${b.body.file.url}?key=${key}`);
+		expect(other.status).toBe(403);
+
+		const replaced = await put(t, t.mod, "/clips", "a.mp4", "AAAA", "replace");
+		expect(replaced.body.file.shareUrl).toBe(share);
+		expect(await (await t.app.request(share)).text()).toBe("AAAA");
+
+		await call(t, t.mod, "DELETE", `/api/files/entries/${a.body.file.id}`);
+		const again = await put(t, t.mod, "/clips", "a.mp4", "new");
+		expect(again.body.file.shareUrl).not.toBe(share);
+		expect((await t.app.request(share)).status).toBe(403);
+	});
+
 	test("folders and unknown paths are left to the web app", async () => {
 		const dist = makeTempDir("blockmap-dist-");
 		mkdirSync(join(dist, "assets"));

@@ -582,6 +582,10 @@ function Library(props: { names: string[]; go: Go }) {
 											<RowMenu
 												actions={[
 													["Copy link", () => void copyLink(f.url)],
+													[
+														"Copy share link",
+														() => void copyLink(f.shareUrl, true),
+													],
 													...(videoType(f.name)
 														? ([
 																[
@@ -709,10 +713,14 @@ function Library(props: { names: string[]; go: Go }) {
 	);
 }
 
-async function copyLink(url: string) {
+async function copyLink(url: string, shared = false) {
 	try {
 		await navigator.clipboard.writeText(new URL(url, location.origin).href);
-		showNotice("Link copied. Only logged-in users can download it.");
+		showNotice(
+			shared
+				? "Share link copied. Anyone with it can download this file, without logging in."
+				: "Link copied. Only logged-in users can download it.",
+		);
 	} catch {
 		showNotice("Failed to copy link.", "error");
 	}

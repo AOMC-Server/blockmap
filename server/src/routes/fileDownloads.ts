@@ -2,7 +2,7 @@ import { videoType } from "@blockmap/shared/files";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { fileEntries } from "../db/schema";
-import { resolveEntry } from "../files/library";
+import { resolveEntry, shareKeyMatches } from "../files/library";
 import type { AppEnv } from "../types";
 
 /** The names in a /files/… path, decoded; null when the path is not valid. */
@@ -46,8 +46,8 @@ export function parseRange(
 }
 
 /**
- * /files/<folders>/<name>: downloads a file of the library, for logged-in users only; anyone
- * else is sent to the Discord login and comes back here. Paths that are not a file (folders,
+ * /files/<folders>/<name>: downloads a file of the library, for logged-in users or anyone with
+ * the file's share link (?key=…); anyone else is sent to the Discord login and comes back here. Paths that are not a file (folders,
  * the library itself) fall through to the web app, which shows them.
  */
 export const fileDownloadRoutes = new Hono<AppEnv>().get(
@@ -59,7 +59,13 @@ export const fileDownloadRoutes = new Hono<AppEnv>().get(
 		const found = resolveEntry(db, names);
 		if (!found) return next();
 
-		if (!c.var.user) {
+		const key = c.req.query("key");
+		const shared =
+			key !== undefined &&
+			shareKeyMatches(c.var.env.SESSION_SECRET, found.entry, key);
+		if (!c.var.user && !shared) {
+			if (key !== undefined)
+				return c.json({ error: "this share link is no longer valid" }, 403);
 			if (c.req.header("Authorization"))
 				return c.json({ error: 'this token lacks the "read" scope' }, 403);
 			const back = new URL(c.req.url);

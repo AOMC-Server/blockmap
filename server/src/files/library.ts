@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { fileNameKey, fileUrl } from "@blockmap/shared";
 import { and, eq, isNull, type SQLWrapper, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
@@ -114,6 +115,30 @@ export const urlOf = (chain: readonly FolderRow[], name?: string) =>
 			: [...chain.map((f) => f.name), name],
 		name === undefined,
 	);
+
+/**
+ * The key of a file's share link, which lets anyone fetch that one file without a login. It is
+ * tied to the file, not its content, so new versions keep it; deleting the file ends it, and so
+ * does changing SESSION_SECRET.
+ */
+export const shareKey = (
+	secret: string,
+	e: Pick<EntryRow, "id" | "createdAt">,
+) =>
+	createHmac("sha256", secret)
+		.update(`file-share:${e.id}:${e.createdAt}`)
+		.digest("base64url")
+		.slice(0, 22);
+
+export function shareKeyMatches(
+	secret: string,
+	e: Pick<EntryRow, "id" | "createdAt">,
+	key: string,
+) {
+	const want = Buffer.from(shareKey(secret, e));
+	const got = Buffer.from(key);
+	return got.length === want.length && timingSafeEqual(got, want);
+}
 
 export const pathOf = (chain: readonly FolderRow[]) =>
 	`/${chain.map((f) => f.name).join("/")}`;

@@ -29,6 +29,7 @@ import {
 	nameFree,
 	pathOf,
 	resolveFolder,
+	shareKey,
 	urlOf,
 } from "../files/library";
 import { type Received, TooLargeError } from "../files/store";
@@ -64,7 +65,13 @@ const byName = (a: { name: string }, b: { name: string }) =>
 
 type Uploader = { id: string; username: string; avatarUrl: string | null };
 
-function entryJson(e: EntryRow, chain: readonly FolderRow[], by: Uploader) {
+function entryJson(
+	c: Ctx,
+	e: EntryRow,
+	chain: readonly FolderRow[],
+	by: Uploader,
+) {
+	const url = urlOf(chain, e.name);
 	return {
 		id: e.id,
 		folderId: e.folderId,
@@ -74,7 +81,8 @@ function entryJson(e: EntryRow, chain: readonly FolderRow[], by: Uploader) {
 		createdAt: e.createdAt,
 		updatedAt: e.updatedAt,
 		downloads: e.downloads,
-		url: urlOf(chain, e.name),
+		url,
+		shareUrl: `${url}?key=${shareKey(c.var.env.SESSION_SECRET, e)}`,
 		uploadedBy: by,
 	};
 }
@@ -165,7 +173,7 @@ export const fileRoutes = new Hono<AppEnv>()
 						items: counts.get(f.id) ?? 0,
 						canWrite: mayWrite([...chain, f]),
 					})),
-				files: entries.map((r) => entryJson(r.entry, chain, r.by)),
+				files: entries.map((r) => entryJson(c, r.entry, chain, r.by)),
 				canWrite: mayWrite(chain),
 				canManage: canManageFiles(c.var.role),
 				limits: {
@@ -320,6 +328,7 @@ export const fileRoutes = new Hono<AppEnv>()
 				return c.json(
 					{
 						file: entryJson(
+							c,
 							outcome.row,
 							outcome.chain,
 							uploaderOf(db, user.id),
@@ -537,6 +546,7 @@ export const fileRoutes = new Hono<AppEnv>()
 			if (result === "taken") return c.json({ error: TAKEN }, 409);
 			return c.json({
 				file: entryJson(
+					c,
 					result.row,
 					result.chain,
 					uploaderOf(db, result.row.uploadedBy),
