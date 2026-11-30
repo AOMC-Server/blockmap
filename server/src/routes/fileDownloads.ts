@@ -116,7 +116,8 @@ export const fileDownloadRoutes = new Hono<AppEnv>().get(
 				headers: { ...headers, "Content-Length": String(entry.bytes) },
 			});
 		const [start, end] = range;
-		return new Response(file.slice(start, end + 1), {
+		// A stream, not the sliced file: Bun forgets the slice when middleware re-wraps the body.
+		return new Response(file.slice(start, end + 1).stream(), {
 			status: 206,
 			headers: {
 				...headers,

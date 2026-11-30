@@ -212,6 +212,45 @@ describe("api tokens", () => {
 	});
 });
 
+describe("cors", () => {
+	const OTHER = "https://other.example.com";
+
+	test("a preflight from any origin is answered without credentials", async () => {
+		const t = makeTestApp();
+		const res = await t.app.request("/api/features", {
+			method: "OPTIONS",
+			headers: {
+				Origin: OTHER,
+				"Access-Control-Request-Method": "POST",
+				"Access-Control-Request-Headers": "authorization, content-type",
+			},
+		});
+		expect(res.status).toBe(204);
+		expect(res.headers.get("access-control-allow-origin")).toBe("*");
+		expect(res.headers.get("access-control-allow-methods")).toContain("POST");
+		expect(res.headers.get("access-control-allow-headers")).toBe(
+			"authorization,content-type",
+		);
+		expect(res.headers.get("access-control-allow-credentials")).toBeNull();
+	});
+
+	test("a token works cross-origin; a session cookie still needs the own origin", async () => {
+		const t = makeTestApp();
+		const u = await makeUser(t.db, "1");
+		const me = await t.app.request("/api/me", {
+			headers: { ...u.auth, Origin: OTHER },
+		});
+		expect(me.status).toBe(200);
+		expect(me.headers.get("access-control-allow-origin")).toBe("*");
+
+		const res = await t.app.request("/api/links", {
+			method: "POST",
+			headers: { Cookie: await makeSessionCookie(t.db, "1"), Origin: OTHER },
+		});
+		expect(res.status).toBe(403);
+	});
+});
+
 describe("env", () => {
 	test("the dev SESSION_SECRET is refused in production", () => {
 		expect(() => parseEnv({ NODE_ENV: "production" })).toThrow(

@@ -1,6 +1,7 @@
 import { isReadOnly, MAX_JSON_BYTES } from "@blockmap/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { openAPIRouteHandler } from "hono-openapi";
 import { asyncApiDocument } from "./asyncapi";
@@ -64,6 +65,8 @@ export function createApp({ db, env, services, fetch: fetchFn }: AppDeps) {
 	// The spec carries the map name, so it is built again when the name changes.
 	let spec: { name: string; handler: MiddlewareHandler<AppEnv> } | undefined;
 	const app = new Hono<AppEnv>()
+		// Any origin may call in, but without credentials: cross-site callers use a Bearer token, not the session cookie.
+		.use(cors({ origin: "*" }))
 		.use(async (c, next) => {
 			c.set("db", db);
 			c.set("env", env);
