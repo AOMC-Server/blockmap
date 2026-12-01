@@ -35,7 +35,7 @@ import { MarkupInline } from "./Markup";
 import { pageHref } from "./route";
 
 /** Asks the server for a directive's data. Not cached: `useDirectiveLoader` is the cached one. */
-async function fetchDirective(
+export async function fetchDirective(
 	name: string,
 	attributes: Record<string, string>,
 	signal?: AbortSignal,
@@ -184,7 +184,8 @@ export function LayerLink(props: {
 const pageLinkHref = (page: PageLinkView) =>
 	`${pageHref(page.slug)}${page.section ? `#${encodeURIComponent(page.section)}` : ""}`;
 
-const COLUMN_TITLES: Record<DirectiveColumn, string> = {
+/** The heading of each column of a `features` directive. */
+export const COLUMN_TITLES: Record<DirectiveColumn, string> = {
 	name: "Name",
 	owner: "Owner",
 	builders: "Builders",

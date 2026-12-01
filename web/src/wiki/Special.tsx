@@ -1,27 +1,13 @@
-import {
-	Badge,
-	Count,
-	Empty,
-	ErrorBox,
-	Loading,
-	Tabs,
-} from "@aomc-server/block-ui";
+import { Badge, Count, Empty, ErrorBox, Loading } from "@aomc-server/block-ui";
 import { formatInt, formatTime } from "@aomc-server/block-ui/format";
 import { useAsync } from "@aomc-server/block-ui/hooks";
 import { titleOfSlug } from "@blockmap/shared/wiki";
 import type { WikiChange } from "@blockmap/shared/wikiApi";
 import { api } from "../api";
 import { call, usePaged } from "./data";
-import { PagedFooter, PageRows, WIKI_BACK, WikiFrame, WikiLink } from "./Frame";
+import { PagedFooter, PageRows, WikiFrame, WikiLink } from "./Frame";
+import { HelpPage } from "./Help";
 import { pageHref, type SpecialName, specialHref, tagFilter } from "./route";
-import { goto } from "./router";
-
-const TABS: { id: SpecialName; label: string }[] = [
-	{ id: "AllPages", label: "All pages" },
-	{ id: "RecentChanges", label: "Recent changes" },
-	{ id: "MissingPages", label: "Missing pages" },
-	{ id: "Tags", label: "Tags" },
-];
 
 const TITLES: Record<SpecialName, string> = {
 	AllPages: "All pages",
@@ -29,9 +15,10 @@ const TITLES: Record<SpecialName, string> = {
 	MissingPages: "Missing pages",
 	Tags: "Tags",
 	Search: "Search",
+	Help: "Help",
 };
 
-/** A special page (`/wiki/Special:<name>`): generated lists of the wiki. */
+/** A special page (`/wiki/Special:<name>`): generated lists of the wiki, and the help. */
 export function SpecialRoute(props: {
 	name: SpecialName;
 	tag: string | null;
@@ -40,7 +27,7 @@ export function SpecialRoute(props: {
 	const { name, tag, query } = props;
 	if (name === "Search")
 		return (
-			<WikiFrame title={query ? `Search: ${query}` : "Search"} back={WIKI_BACK}>
+			<WikiFrame title={query ? `Search: ${query}` : "Search"}>
 				{query === "" ? (
 					<Empty>Type what you are looking for in the search box above.</Empty>
 				) : (
@@ -48,19 +35,15 @@ export function SpecialRoute(props: {
 				)}
 			</WikiFrame>
 		);
+	if (name === "Help")
+		return (
+			<WikiFrame title={TITLES.Help}>
+				<HelpPage />
+			</WikiFrame>
+		);
 	const title = name === "Tags" && tag ? `Tag: ${tag}` : TITLES[name];
 	return (
-		<WikiFrame title={title} back={WIKI_BACK}>
-			<Tabs
-				label="Special pages"
-				tabs={TABS.map((t) => ({
-					id: t.id,
-					label: t.label,
-					href: specialHref(t.id),
-				}))}
-				value={name}
-				onChange={(id) => goto(specialHref(id))}
-			/>
+		<WikiFrame title={title}>
 			{name === "AllPages" && <AllPages />}
 			{name === "RecentChanges" && <RecentChanges />}
 			{name === "MissingPages" && <MissingPages />}

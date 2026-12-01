@@ -1,4 +1,10 @@
-import { ErrorBox, Field, Loading } from "@aomc-server/block-ui";
+import {
+	ErrorBox,
+	Field,
+	Loading,
+	type TabItem,
+	Tabs,
+} from "@aomc-server/block-ui";
 import { formatTime } from "@aomc-server/block-ui/format";
 import { useDebounced } from "@aomc-server/block-ui/hooks";
 import {
@@ -8,14 +14,7 @@ import {
 	titleOfSlug,
 } from "@blockmap/shared/wiki";
 import type { WikiConflict, WikiPage } from "@blockmap/shared/wikiApi";
-import {
-	useEffect,
-	useId,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { api, attempt, loginUrl, showNotice } from "../api";
 import { readOnly, user } from "../state";
 import { DeletedNotice, LICENCE_URL } from "./Article";
@@ -28,22 +27,58 @@ import {
 	matchDirectives,
 	type Trigger,
 } from "./autocomplete";
+import { BlockBuilder, type BuildableName } from "./BlockBuilder";
 import { Content } from "./Content";
 import { DiffView } from "./Diff";
 import { useWikiPage, wikiWritable } from "./data";
 import { clearDraft, type Draft, loadDraft, saveDraft } from "./draft";
+import { ImageDialog, WikiLinkDialog } from "./EditorDialogs";
+import { EditorToolbar, type ToolAction } from "./EditorToolbar";
 import { WikiFrame, WikiLink } from "./Frame";
 import { reloadWiki, wikiTick } from "./live";
-import { directiveDefinitions } from "./registry";
+import { PropertiesForm } from "./PropertiesForm";
+import { type DirectiveDefinition, directiveDefinitions } from "./registry";
 import { pageHref } from "./route";
 import { goto } from "./router";
+import { applyToSource, selectionOf } from "./source";
+import {
+	atCaret,
+	bold,
+	containerBlock,
+	heading,
+	image,
+	insertBlock,
+	italic,
+	link,
+	prefixLines,
+	type Sel,
+	selectedText,
+	table,
+	wikiLink,
+} from "./toolbar";
 import { usePageExistence } from "./usePageExistence";
+import "./editor.css";
 
 type Choice =
 	| { kind: "link"; title: string }
-	| { kind: "directive"; name: string; colons: 1 | 2 | 3 };
+	| {
+			kind: "directive";
+			name: string;
+			title: string;
+			description: string;
+			colons: 1 | 2 | 3;
+	  };
 
 type Conflict = { current: WikiPage; reason: "changed" | "deleted" };
+
+type View = "write" | "preview" | "split";
+
+type Dialog =
+	| { kind: "wikiLink"; selected: string }
+	| { kind: "image" }
+	| { kind: "block"; name: BuildableName };
+
+const BUILDABLE: readonly string[] = ["features", "pages", "map"];
 
 type FormState = {
 	slug: string;
@@ -70,14 +105,32 @@ function writeDraft(s: FormState) {
 	saveDraft(s.slug, draft);
 }
 
+const WIDE = "(min-width: 1000px)";
+
+/** Whether the screen is wide enough to show the source and the preview side by side. */
+function useWide(): boolean {
+	const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+	useEffect(() => {
+		const query = matchMedia(WIDE);
+		const onChange = () => setWide(query.matches);
+		query.addEventListener("change", onChange);
+		return () => query.removeEventListener("change", onChange);
+	}, []);
+	return wide;
+}
+
+/** The first line of a container's example (`:::note[Remember]`), and the text between its lines. */
+const openingOf = (example: string) => example.split("\n")[0] ?? "";
+const contentOf = (example: string) =>
+	example.split("\n").slice(1, -1).join("\n");
+
 /** The editor of /wiki/<slug>/edit: a page to change, or a page to create. */
 export function EditorRoute({ slug }: { slug: string }) {
 	const state = useWikiPage(slug, false);
 	const data = state.data;
-	const back = { href: pageHref(slug), label: "Page" };
 	if (!wikiWritable.value) {
 		return (
-			<WikiFrame title={titleOfSlug(slugOf(slug))} back={back}>
+			<WikiFrame title={titleOfSlug(slugOf(slug))}>
 				<section class="page-section">
 					{readOnly.value ? (
 						<p>The wiki is read-only while the map is in maintenance.</p>
@@ -97,7 +150,7 @@ export function EditorRoute({ slug }: { slug: string }) {
 	}
 	if (data === null)
 		return (
-			<WikiFrame title={titleOfSlug(slugOf(slug))} back={back} wide>
+			<WikiFrame title={titleOfSlug(slugOf(slug))} wide>
 				{state.error ? (
 					<ErrorBox message={state.error} onRetry={state.reload} />
 				) : (
@@ -108,7 +161,7 @@ export function EditorRoute({ slug }: { slug: string }) {
 	if (!data.found) return <EditorForm key={slug} slug={slug} page={null} />;
 	if (data.page.deleted)
 		return (
-			<WikiFrame title={data.page.title} back={back} wide>
+			<WikiFrame title={data.page.title} wide>
 				<DeletedNotice page={data.page} onRestored={state.reload} />
 			</WikiFrame>
 		);
@@ -137,11 +190,17 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 	const [trigger, setTrigger] = useState<Trigger | null>(null);
 	const [choices, setChoices] = useState<Choice[]>([]);
 	const [active, setActive] = useState(0);
+	const wide = useWide();
+	const [view, setView] = useState<View>(() =>
+		matchMedia(WIDE).matches ? "split" : "write",
+	);
+	const shown: View = view === "split" && !wide ? "write" : view;
+	const [dialog, setDialog] = useState<Dialog | null>(null);
 	const area = useRef<HTMLTextAreaElement>(null);
-	const pendingCaret = useRef<number | null>(null);
 	const finished = useRef(false);
 	const listId = useId();
 	const previewId = useId();
+	const contentId = useId();
 	const tick = wikiTick.value;
 
 	const problem = titleError(title.trim());
@@ -189,7 +248,13 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 			setChoices(
 				matchDirectives(directiveDefinitions(), trigger.query, colons)
 					.slice(0, 8)
-					.map((d) => ({ kind: "directive", name: d.name, colons })),
+					.map((d) => ({
+						kind: "directive",
+						name: d.name,
+						title: d.title,
+						description: d.description,
+						colons,
+					})),
 			);
 			return;
 		}
@@ -211,27 +276,88 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		};
 	}, [trigger]);
 
-	useLayoutEffect(() => {
-		const caret = pendingCaret.current;
-		const el = area.current;
-		if (caret === null || !el) return;
-		pendingCaret.current = null;
-		el.focus();
-		el.setSelectionRange(caret, caret);
-	}, [body]);
-
 	const current = choices.length > 0 ? active % choices.length : 0;
+
+	/**
+	 * Changes the source at the selection, as one edit the browser can undo. Typing suggestions
+	 * stop: the edit is complete.
+	 */
+	const run = (fn: (s: Sel) => Sel) => {
+		const el = area.current;
+		if (!el) return;
+		applyToSource(el, fn(selectionOf(el)));
+		setTrigger(null);
+		setChoices([]);
+	};
+
+	const runTool = (action: ToolAction) => {
+		switch (action) {
+			case "bold":
+				return run(bold);
+			case "italic":
+				return run(italic);
+			case "heading":
+				return run(heading);
+			case "link":
+				return run(link);
+			case "list":
+				return run((s) => prefixLines(s, "- "));
+			case "quote":
+				return run((s) => prefixLines(s, "> "));
+			case "table":
+				return run(table);
+			case "wikiLink": {
+				const el = area.current;
+				setDialog({
+					kind: "wikiLink",
+					selected: el ? selectedText(selectionOf(el)) : "",
+				});
+				return;
+			}
+			case "image":
+				setDialog({ kind: "image" });
+				return;
+		}
+	};
+
+	/** A block from the menu: a form for a data block, or the text box (around the selection). */
+	const pickBlock = (def: DirectiveDefinition) => {
+		if (BUILDABLE.includes(def.name)) {
+			setDialog({ kind: "block", name: def.name as BuildableName });
+			return;
+		}
+		if (def.forms.includes("container")) {
+			const opening = openingOf(def.example);
+			const placeholder = contentOf(def.example);
+			run((s) => containerBlock(s, opening, placeholder));
+			return;
+		}
+		run((s) => insertBlock(atCaret(s), def.example));
+	};
+
+	/** Inserts what a dialog made, then gives the source the focus back. */
+	const inserted = (change: (s: Sel) => Sel) => {
+		setDialog(null);
+		run(change);
+		requestAnimationFrame(() => area.current?.focus());
+	};
 
 	const accept = (i: number) => {
 		const choice = choices[i];
 		if (!choice || !trigger) return;
-		let edit: Edit | null = null;
-		if (choice.kind === "link") edit = applyLink(body, trigger, choice.title);
+		let next: Edit | null = null;
+		if (choice.kind === "link") next = applyLink(body, trigger, choice.title);
 		else if (trigger.kind === "directive")
-			edit = applyDirective(body, trigger, choice.name);
-		if (!edit) return;
-		setBody(edit.text);
-		pendingCaret.current = edit.caret;
+			next = applyDirective(body, trigger, choice.name);
+		if (!next) return;
+		const el = area.current;
+		if (el)
+			applyToSource(el, {
+				text: next.text,
+				start: next.caret,
+				end: next.caret,
+			});
+		else setBody(next.text);
 		setTrigger(null);
 		setChoices([]);
 	};
@@ -243,10 +369,21 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 	};
 
 	const onSourceKey = (e: KeyboardEvent) => {
-		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-			e.preventDefault();
-			void save();
-			return;
+		const mod = e.ctrlKey || e.metaKey;
+		if (mod && !e.altKey) {
+			const key = e.key.toLowerCase();
+			if (key === "s") {
+				e.preventDefault();
+				void save();
+				return;
+			}
+			if (key === "b" || key === "i" || key === "k") {
+				e.preventDefault();
+				if (key === "b") run(bold);
+				else if (key === "i") run(italic);
+				else run(link);
+				return;
+			}
 		}
 		if (choices.length === 0) return;
 		if (e.key === "ArrowDown") {
@@ -361,10 +498,16 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 			? "Create page"
 			: "Save page";
 
+	const views: TabItem<View>[] = [
+		{ id: "write", label: "Write" },
+		{ id: "preview", label: "Preview" },
+		...(wide ? [{ id: "split" as const, label: "Split" }] : []),
+	];
+
 	return (
 		<WikiFrame
 			title={isNew ? `New page: ${baseTitle}` : `Edit ${page.title}`}
-			back={{ href: pageHref(slug), label: "Page" }}
+			article={{ slug, view: "edit", page }}
 			wide
 		>
 			<form
@@ -469,131 +612,173 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 					</p>
 				)}
 
-				<Field
-					label="Title"
-					hint={
-						isNew
-							? "Shown at the top of the page, and what [[links]] point to."
-							: "Changing the title renames the page and keeps the old name as a redirect."
-					}
-				>
-					<input
-						type="text"
-						value={title}
-						maxLength={200}
-						aria-invalid={problem !== null}
-						autocomplete="off"
-						onInput={(e) => setTitle(e.currentTarget.value)}
-					/>
-				</Field>
-				{problem && <p class="error-text">{problem}</p>}
+				<section class="editor-section" aria-label="Title">
+					<Field
+						label="Title"
+						hint={
+							isNew
+								? "Shown at the top of the page, and what [[links]] point to."
+								: "Changing the title renames the page and keeps the old name as a redirect."
+						}
+					>
+						<input
+							type="text"
+							value={title}
+							maxLength={200}
+							aria-invalid={problem !== null}
+							autocomplete="off"
+							onInput={(e) => setTitle(e.currentTarget.value)}
+						/>
+					</Field>
+					{problem && <p class="error-text">{problem}</p>}
+				</section>
 
-				<div class="wiki-editor-panes">
-					<div class="wiki-pane wiki-source">
-						<Field
-							label="Source"
-							hint="Markdown. Lines between --- at the top give properties. Type [[ to link a page, or : to add a directive."
-						>
-							<textarea
-								ref={area}
-								class="wiki-source-text"
-								value={body}
-								rows={18}
-								spellcheck={true}
-								aria-autocomplete="list"
-								aria-controls={choices.length > 0 ? listId : undefined}
-								aria-activedescendant={
-									choices.length > 0 ? `${listId}-${current}` : undefined
-								}
-								onInput={(e) => onSource(e.currentTarget)}
-								onClick={(e) =>
-									setTrigger(
-										findTrigger(
-											e.currentTarget.value,
-											e.currentTarget.selectionStart,
-										),
-									)
-								}
-								onKeyDown={(e) => onSourceKey(e)}
+				<PropertiesForm body={body} onChange={setBody} />
+
+				<section class="editor-section" aria-labelledby={contentId}>
+					<div class="editor-section-head">
+						<h2 id={contentId}>Content</h2>
+						<div class="group editor-views">
+							<Tabs
+								tabs={views}
+								value={shown}
+								onChange={setView}
+								label="View"
 							/>
-						</Field>
-						{choices.length > 0 && (
-							<div
-								id={listId}
-								class="wiki-suggest"
-								role="listbox"
-								aria-label="Suggestions"
+							<a
+								class="btn small editor-help"
+								href="/wiki/Special:Help#formatting"
+								target="_blank"
+								rel="noopener"
 							>
-								{choices.map((c, i) => (
-									<div
-										key={c.kind === "link" ? `l:${c.title}` : `d:${c.name}`}
-										id={`${listId}-${i}`}
-										role="option"
-										tabIndex={-1}
-										aria-selected={i === current}
-										class={i === current ? "active" : undefined}
-										onMouseDown={(e) => {
-											e.preventDefault();
-											accept(i);
-										}}
-									>
-										{c.kind === "link"
-											? `[[${c.title}]]`
-											: `${":".repeat(c.colons)}${c.name}`}
-									</div>
-								))}
-							</div>
-						)}
+								Formatting help
+							</a>
+						</div>
 					</div>
 
-					<section class="wiki-pane wiki-preview" aria-labelledby={previewId}>
-						<h2 id={previewId} class="wiki-pane-title">
-							Preview
-						</h2>
-						{missing.length > 0 && (
-							<div class="wiki-missing-list" role="note">
-								<p>These pages don't exist yet:</p>
-								<ul>
-									{missing.map((s) => (
-										<li key={s}>
-											<WikiLink href={pageHref(s, "edit")}>
-												Create “{titleOfSlug(s)}”
-											</WikiLink>
-										</li>
-									))}
-								</ul>
-							</div>
-						)}
-						<Content body={previewBody} editor />
-					</section>
-				</div>
+					{shown !== "preview" && (
+						<EditorToolbar
+							defs={directiveDefinitions()}
+							onRun={runTool}
+							onPick={pickBlock}
+						/>
+					)}
 
-				<Field
-					label="Edit summary"
-					hint="What changed, for the history. 300 characters at most."
-				>
+					<div class="wiki-editor-panes" data-view={shown}>
+						<div class="wiki-pane wiki-source" hidden={shown === "preview"}>
+							<Field
+								label="Source"
+								hint="Markdown. Lines between --- at the top are properties. Type [[ to link a page, or : to add a block. Ctrl+B, Ctrl+I and Ctrl+K format the selection."
+							>
+								<textarea
+									ref={area}
+									class="wiki-source-text"
+									value={body}
+									rows={16}
+									spellcheck={true}
+									aria-autocomplete="list"
+									aria-controls={choices.length > 0 ? listId : undefined}
+									aria-activedescendant={
+										choices.length > 0 ? `${listId}-${current}` : undefined
+									}
+									onInput={(e) => onSource(e.currentTarget)}
+									onClick={(e) =>
+										setTrigger(
+											findTrigger(
+												e.currentTarget.value,
+												e.currentTarget.selectionStart,
+											),
+										)
+									}
+									onKeyDown={(e) => onSourceKey(e)}
+								/>
+							</Field>
+							{choices.length > 0 && (
+								<div
+									id={listId}
+									class="wiki-suggest"
+									role="listbox"
+									aria-label="Suggestions"
+								>
+									{choices.map((c, i) => (
+										<div
+											key={c.kind === "link" ? `l:${c.title}` : `d:${c.name}`}
+											id={`${listId}-${i}`}
+											role="option"
+											tabIndex={-1}
+											aria-selected={i === current}
+											class={i === current ? "active" : undefined}
+											onMouseDown={(e) => {
+												e.preventDefault();
+												accept(i);
+											}}
+										>
+											{c.kind === "link" ? (
+												`[[${c.title}]]`
+											) : (
+												<>
+													{`${":".repeat(c.colons)}${c.name}`}
+													<span class="muted"> {c.title}</span>
+													<span class="muted"> · {c.description}</span>
+												</>
+											)}
+										</div>
+									))}
+								</div>
+							)}
+						</div>
+
+						<section
+							class="wiki-pane wiki-preview"
+							aria-labelledby={previewId}
+							hidden={shown === "write"}
+						>
+							<h3 id={previewId} class="wiki-pane-title">
+								Preview
+							</h3>
+							{missing.length > 0 && (
+								<div class="wiki-missing-list" role="note">
+									<p>These pages don't exist yet:</p>
+									<ul>
+										{missing.map((s) => (
+											<li key={s}>
+												<WikiLink href={pageHref(s, "edit")}>
+													Create “{titleOfSlug(s)}”
+												</WikiLink>
+											</li>
+										))}
+									</ul>
+								</div>
+							)}
+							<Content body={previewBody} editor />
+						</section>
+					</div>
+				</section>
+
+				<div class="editor-savebar">
 					<input
 						type="text"
 						value={comment}
 						maxLength={300}
 						autocomplete="off"
+						aria-label="Summary of the change"
+						placeholder="Summary of the change, for the history (optional)"
 						onInput={(e) => setComment(e.currentTarget.value)}
 					/>
-				</Field>
-
-				<div class="wiki-actions">
-					<button
-						type="submit"
-						class="btn primary"
-						disabled={saving || problem !== null}
-					>
-						{saveLabel}
-					</button>
-					<WikiLink href={pageHref(slug)} class="btn">
-						Cancel
-					</WikiLink>
+					<div class="group">
+						<WikiLink href={pageHref(slug)} class="btn">
+							Cancel
+						</WikiLink>
+						<button
+							type="submit"
+							class="btn primary"
+							disabled={saving || problem !== null}
+						>
+							{saveLabel}
+						</button>
+					</div>
 				</div>
-				<p class="muted wiki-licence">
+				<p class="muted editor-licence">
 					Your text is published under the{" "}
 					<a href={LICENCE_URL} target="_blank" rel="noopener noreferrer">
 						Creative Commons Attribution-ShareAlike 4.0
@@ -602,6 +787,29 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 					you save or discard them.
 				</p>
 			</form>
+
+			{dialog?.kind === "wikiLink" && (
+				<WikiLinkDialog
+					selected={dialog.selected}
+					onInsert={(t, label) => inserted((s) => wikiLink(s, t, label))}
+					onClose={() => setDialog(null)}
+				/>
+			)}
+			{dialog?.kind === "image" && (
+				<ImageDialog
+					onInsert={(url, alt) => inserted((s) => image(s, url, alt))}
+					onClose={() => setDialog(null)}
+				/>
+			)}
+			{dialog?.kind === "block" && (
+				<BlockBuilder
+					name={dialog.name}
+					onInsert={(source) =>
+						inserted((s) => insertBlock(atCaret(s), source))
+					}
+					onClose={() => setDialog(null)}
+				/>
+			)}
 		</WikiFrame>
 	);
 }

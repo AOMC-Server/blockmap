@@ -3,6 +3,8 @@ import type { PageLinkInput, PageLinkView } from "@blockmap/shared/pageLinks";
 import { parseBody, plainText } from "@blockmap/shared/wiki";
 import type { WikiPageListItem } from "@blockmap/shared/wikiApi";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { openWikiPage } from "../pageOpen";
+import { isModifiedClick } from "../wiki/navigation";
 import {
 	type PageRef,
 	type PageSave,
@@ -260,11 +262,50 @@ function PageSearch(props: {
 
 export type CreateOutcome =
 	| { ok: true; page: PageRef }
-	| { ok: false; error: string };
+	| { ok: false; error: string | null };
+
+/** The title of a section of a page, found by its anchor; the anchor itself when the page has no such heading. */
+function useSectionTitle(slug: string, anchor: string | null) {
+	return useAsync(
+		anchor === null
+			? null
+			: (signal) =>
+					fetchPage(slug, signal).then(
+						(page) =>
+							parseBody(page.body).sections.find((s) => s.anchor === anchor)
+								?.title ?? null,
+					),
+		[slug, anchor],
+	);
+}
+
+/** The linked page's title, which opens it beside the map, and the name of its section. */
+function LinkedTitle(props: { link: PageLinkView }) {
+	const { link } = props;
+	const section = useSectionTitle(link.slug, link.section).data;
+	return (
+		<span class="page-link-name">
+			<a
+				class="page-link-title"
+				href={pageHref(link.slug)}
+				onClick={(e) => {
+					if (isModifiedClick(e)) return;
+					e.preventDefault();
+					openWikiPage(link.slug, link.section, true);
+				}}
+			>
+				{link.title}
+			</a>
+			{section && <span class="muted"> § {section}</span>}
+			{link.deleted && <span class="muted"> (deleted)</span>}
+		</span>
+	);
+}
 
 /**
- * The page link of one thing (a layer, a player): the picker, and Save, which sends the choice
- * (or removes the link). `create` offers to make a page for a link that has none yet.
+ * The wiki page of a layer or a player, as one row. With a page: its title (which opens it beside
+ * the map, when `showTitle`), then Change and Remove. With none: Create wiki page and Link existing….
+ * Changing a link, or linking one, opens the page picker below the row, with Save and Cancel.
  */
 export function PageLinkForm(props: {
 	label: string;
@@ -273,9 +314,14 @@ export function PageLinkForm(props: {
 	save: (page: PageLinkInput | null) => Promise<PageSave>;
 	onSaved?: () => void;
 	create?: { label: string; run: () => Promise<CreateOutcome> };
+	/** Shows the linked page's title; off where the page is shown already. */
+	showTitle?: boolean;
+	/** The label of the button that changes the link. */
+	changeLabel?: string;
 }) {
-	const { link, disabled = false } = props;
+	const { link, disabled = false, showTitle = true } = props;
 	const initial = pageRefOf(link, link?.section ?? null);
+	const [picking, setPicking] = useState(false);
 	const [draft, setDraft] = useState<PageRef | null>(initial);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -286,8 +332,10 @@ export function PageLinkForm(props: {
 		setError(null);
 		try {
 			const out = await props.save(pageInput(ref));
-			if (out.saved) props.onSaved?.();
-			else if (out.pageIssue) setError(out.pageIssue);
+			if (out.saved) {
+				setPicking(false);
+				props.onSaved?.();
+			} else if (out.pageIssue) setError(out.pageIssue);
 			return out.saved;
 		} finally {
 			setBusy(false);
@@ -302,12 +350,80 @@ export function PageLinkForm(props: {
 		const made = await create.run();
 		setBusy(false);
 		if (!made.ok) {
-			setError(made.error);
+			if (made.error !== null) setError(made.error);
 			return;
 		}
 		setDraft(made.page);
 		await store(made.page);
 	};
+
+	const pick = (start: PageRef | null) => {
+		setDraft(start);
+		setError(null);
+		setPicking(true);
+	};
+
+	const errorLine = error && (
+		<p class="error-text" role="alert">
+			{error}
+		</p>
+	);
+
+	if (!picking)
+		return (
+			<div class="page-link-form">
+				<div class="page-link-row">
+					{link ? (
+						<>
+							{showTitle && <LinkedTitle link={link} />}
+							<div class="group">
+								<button
+									type="button"
+									class="btn small"
+									disabled={disabled || busy}
+									onClick={() => pick(initial)}
+								>
+									{props.changeLabel ?? "Change"}
+								</button>
+								<button
+									type="button"
+									class="btn small"
+									disabled={disabled || busy}
+									onClick={() => void store(null)}
+								>
+									Remove
+								</button>
+							</div>
+						</>
+					) : (
+						<>
+							<span class="muted">No wiki page yet.</span>
+							<div class="group">
+								{create && (
+									<button
+										type="button"
+										class="btn small"
+										disabled={disabled || busy}
+										onClick={() => void makePage()}
+									>
+										{busy ? "Saving…" : create.label}
+									</button>
+								)}
+								<button
+									type="button"
+									class="btn small"
+									disabled={disabled || busy}
+									onClick={() => pick(null)}
+								>
+									Link existing…
+								</button>
+							</div>
+						</>
+					)}
+				</div>
+				{errorLine}
+			</div>
+		);
 
 	return (
 		<div class="page-link-form">
@@ -329,22 +445,20 @@ export function PageLinkForm(props: {
 				>
 					{busy ? "Saving…" : "Save"}
 				</button>
-				{create && draft === null && (
-					<button
-						type="button"
-						class="btn small"
-						disabled={disabled || busy}
-						onClick={() => void makePage()}
-					>
-						{create.label}
-					</button>
-				)}
+				<button
+					type="button"
+					class="btn small"
+					disabled={busy}
+					onClick={() => {
+						setDraft(initial);
+						setError(null);
+						setPicking(false);
+					}}
+				>
+					Cancel
+				</button>
 			</div>
-			{error && (
-				<p class="error-text" role="alert">
-					{error}
-				</p>
-			)}
+			{errorLine}
 		</div>
 	);
 }

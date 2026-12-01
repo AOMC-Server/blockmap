@@ -1,8 +1,6 @@
 import { ErrorBox, Loading, Panel } from "@aomc-server/block-ui";
-import { useAsync } from "@aomc-server/block-ui/hooks";
 import { titleOfSlug } from "@blockmap/shared/wiki";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { api } from "../api";
 import {
 	fitFeatures,
 	fitPoints,
@@ -26,8 +24,9 @@ import {
 	visibleDimensions,
 } from "../state";
 import { Content } from "./Content";
-import { call, useWikiPage } from "./data";
-import { subscribeWiki, wikiTick } from "./live";
+import { useWikiPage } from "./data";
+import { useOnMap } from "./linked";
+import { subscribeWiki } from "./live";
 import { followMapLink } from "./mapLinks";
 import { isModifiedClick } from "./navigation";
 import { pageHref } from "./route";
@@ -50,16 +49,16 @@ export function PagePanel() {
 function PageView(props: { open: OpenPage }) {
 	const { open } = props;
 	const state = useWikiPage(open.slug);
-	const linked = useLinked(open.slug);
 	const page = state.data?.found ? state.data.page : null;
 	const pageId = page && !page.deleted ? page.id : null;
+	const onMap = useOnMap(open.slug, pageId !== null, false);
 	const layers = layersData.value;
 	const here = useMemo(
 		() => (pageId === null ? [] : featuresLinkingTo(layers, pageId)),
 		[layers, pageId],
 	);
 	const elsewhere = linkedElsewhere(
-		linked.data?.features ?? [],
+		onMap.linked.data?.features ?? [],
 		dimSlug.value,
 		visibleDimensions.value,
 	);
@@ -109,13 +108,13 @@ function PageView(props: { open: OpenPage }) {
 			class="page-panel"
 			onClose={closeWikiPage}
 			tabs={
-				<div class="page-panel-actions">
+				<div class="wiki-panel-actions">
 					<a class="btn small" href={pageHref(page?.slug ?? open.slug)}>
-						Open full page
+						↗ Open in wiki
 					</a>
 					{page?.canEdit && (
 						<a class="btn small primary" href={pageHref(page.slug, "edit")}>
-							Edit
+							✎ Edit
 						</a>
 					)}
 				</div>
@@ -138,8 +137,8 @@ function PageView(props: { open: OpenPage }) {
 						</a>
 					</section>
 				) : page?.deleted ? (
-					<section class="page-section" role="status">
-						<p class="muted">This page was deleted.</p>
+					<section class="wiki-note wiki-deleted" role="status">
+						<p>This page was deleted.</p>
 						<a class="btn small" href={pageHref(page.slug, "history")}>
 							History
 						</a>
@@ -153,10 +152,12 @@ function PageView(props: { open: OpenPage }) {
 									<strong>{titleOfSlug(page.redirectedFrom)}</strong>
 								</p>
 							)}
-							<OnTheMap here={here} elsewhere={elsewhere} />
 							<Content
 								body={page.body}
-								slug={page.slug}
+								page={page}
+								onMap={onMap}
+								compact
+								mapLine={<MapLine here={here} elsewhere={elsewhere} />}
 								onInternalLink={followMapLink}
 							/>
 						</>
@@ -167,8 +168,8 @@ function PageView(props: { open: OpenPage }) {
 	);
 }
 
-/** Where the page's features are: a button to show those in this dimension, one for each other. */
-function OnTheMap(props: {
+/** Where the page's features are, as a line: fit the map to them here, or go to the ones in another dimension. */
+function MapLine(props: {
 	here: FeatureData[];
 	elsewhere: { slug: string; features: LinkedFeature[] }[];
 }) {
@@ -176,16 +177,19 @@ function OnTheMap(props: {
 	if (here.length === 0 && elsewhere.length === 0) return null;
 	const dimensions = currentMap.value?.dimensions ?? [];
 	return (
-		<div class="page-map-links">
+		<div class="wiki-map-line">
 			{here.length > 0 && (
-				<button
-					type="button"
-					class="btn small"
-					title="Move the map to the features that link to this page"
-					onClick={() => fitFeatures(here)}
-				>
-					Show {here.length} on the map
-				</button>
+				<>
+					<span>{here.length} on the map</span>
+					<button
+						type="button"
+						class="btn small"
+						title="Move the map to the features that link to this page"
+						onClick={() => fitFeatures(here)}
+					>
+						Fit
+					</button>
+				</>
 			)}
 			{elsewhere.map((group) => (
 				<button
@@ -198,21 +202,11 @@ function OnTheMap(props: {
 						fitPoints(group.features.flatMap((f) => pointsOf(f)));
 					}}
 				>
-					{group.features.length} on the map in{" "}
+					{group.features.length} in{" "}
 					{dimensions.find((d) => d.slug === group.slug)?.name ?? group.slug}
 				</button>
 			))}
 		</div>
-	);
-}
-
-/** The features that link to the page, in every dimension the viewer may see. */
-function useLinked(slug: string) {
-	return useAsync(
-		() =>
-			call(() => api.api.wiki.pages[":slug"].linked.$get({ param: { slug } })),
-		[slug],
-		{ refresh: wikiTick },
 	);
 }
 

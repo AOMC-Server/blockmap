@@ -30,6 +30,27 @@ export function groupBySection<T extends { section: string | null }>(
 }
 
 /**
+ * What is on the map for a page, in words: "3 features, 1 layer, 2 players". Null when nothing is.
+ */
+export function onMapSummary(counts: {
+	features: number;
+	layers: number;
+	players: number;
+}): string | null {
+	const parts = [
+		plural(counts.features, "feature", "features"),
+		plural(counts.layers, "layer", "layers"),
+		plural(counts.players, "player", "players"),
+	].filter((p): p is string => p !== null);
+	return parts.length > 0 ? parts.join(", ") : null;
+}
+
+function plural(n: number, one: string, many: string): string | null {
+	if (n === 0) return null;
+	return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
  * The centre of some points in whole blocks: the middle of their bounding box, as the server
  * places a feature in a directive. Null when there are no points.
  */

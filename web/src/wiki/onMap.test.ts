@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { centreOf, groupBySection } from "./onMap";
+import { centreOf, groupBySection, onMapSummary } from "./onMap";
 
 describe("groupBySection", () => {
 	test("the whole page comes first, then the sections in the page's order", () => {
@@ -67,5 +67,20 @@ describe("centreOf", () => {
 
 	test("no points, no centre", () => {
 		expect(centreOf([])).toBeNull();
+	});
+});
+
+describe("onMapSummary", () => {
+	test("counts each kind, with the plural where it is needed", () => {
+		expect(onMapSummary({ features: 3, layers: 1, players: 0 })).toBe(
+			"3 features, 1 layer",
+		);
+		expect(onMapSummary({ features: 1, layers: 0, players: 2 })).toBe(
+			"1 feature, 2 players",
+		);
+	});
+
+	test("nothing on the map is no summary", () => {
+		expect(onMapSummary({ features: 0, layers: 0, players: 0 })).toBeNull();
 	});
 });

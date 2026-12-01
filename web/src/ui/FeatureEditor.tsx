@@ -116,6 +116,9 @@ export function FeatureEditor() {
 		existing?.revisionId,
 	);
 	const popupField = useRef<HTMLTextAreaElement>(null);
+	const pageField = useRef<HTMLDivElement>(null);
+	// Set when the page is chosen (or is linked when the editor opens), so that its picker, with the section, is scrolled into view.
+	const revealPage = useRef(linked);
 
 	const cancelEditing = () => {
 		editor.value = null;
@@ -146,6 +149,14 @@ export function FeatureEditor() {
 			draftLook.value = null;
 		};
 	}, [color, style, type, dest?.style]);
+
+	useEffect(() => {
+		if (!revealPage.current || !pageField.current) return;
+		revealPage.current = false;
+		requestAnimationFrame(() =>
+			pageField.current?.scrollIntoView({ block: "nearest" }),
+		);
+	});
 
 	if (!target || !layer) return null;
 	const d = drawing.value;
@@ -268,13 +279,14 @@ export function FeatureEditor() {
 		if (mode === "page" && text !== "") {
 			if (
 				!confirm(
-					"A feature shows either popup text or a wiki page. Linking a page clears the popup text (to keep the text, use “Create page” in the popup instead).\n\nClear the popup text?",
+					"A feature shows either short text or a wiki page. Linking a page clears the short text (to keep the text, use “Create wiki page” in the popup instead).\n\nClear the short text?",
 				)
 			)
 				return;
 			setText("");
 		}
 		setPageError(null);
+		revealPage.current = mode === "page";
 		setLinked(mode === "page");
 	};
 
@@ -404,19 +416,24 @@ export function FeatureEditor() {
 			</label>
 
 			<div class="field flow">
-				<span class="label">Shown on click</span>
+				<span class="label">When clicked, show</span>
 				<Segmented
 					small
-					label="Shown on click"
+					label="When clicked, show"
 					options={CONTENT_MODES}
-					names={{ text: "Popup text", page: "Wiki page" }}
+					names={{ text: "Short text", page: "Wiki page" }}
 					value={linked ? "page" : "text"}
 					onChange={chooseContent}
 				/>
+				<p class="hint">
+					{linked
+						? "The popup shows the page's summary and a Read button."
+						: "Shown in the popup."}
+				</p>
 			</div>
 
 			{linked ? (
-				<div class="field flow">
+				<div class="field flow" ref={pageField}>
 					<span class="label">Page</span>
 					<PagePicker
 						label="Wiki page of this feature"
@@ -427,15 +444,11 @@ export function FeatureEditor() {
 							setPageError(null);
 						}}
 					/>
-					<p class="hint">
-						Clicking the feature shows the page's summary and a link to the
-						page. A feature shows popup text or a page, not both.
-					</p>
 				</div>
 			) : (
 				<div class="field flow">
 					<span class="label">
-						Popup{" "}
+						Short text{" "}
 						<small>
 							({text.length}/{MAX_POPUP})
 						</small>
@@ -463,7 +476,7 @@ export function FeatureEditor() {
 						rows={4}
 						value={text}
 						maxLength={MAX_POPUP}
-						aria-label="Popup text"
+						aria-label="Short text"
 						onInput={(e) => setText(e.currentTarget.value)}
 						onKeyDown={(e) => {
 							if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {

@@ -1,45 +1,45 @@
-import { Empty, ErrorBox, Loading, Modal } from "@aomc-server/block-ui";
+import { Empty, ErrorBox, Loading } from "@aomc-server/block-ui";
 import { formatTime } from "@aomc-server/block-ui/format";
 import { useAsync } from "@aomc-server/block-ui/hooks";
-import { slugOf, titleOfSlug } from "@blockmap/shared/wiki";
+import { propertyValues, slugOf, titleOfSlug } from "@blockmap/shared/wiki";
 import type { WikiPage, WikiRevision } from "@blockmap/shared/wikiApi";
 import { useState } from "preact/hooks";
 import { api, attempt, loginUrl, showNotice } from "../api";
 import { readOnly, user } from "../state";
-import { deletePage, restorePage, revertPage, setHomePage } from "./actions";
+import { AppLink } from "./AppLink";
+import { restorePage, revertPage } from "./actions";
 import { Content } from "./Content";
+import { call, usePaged, useWikiPage, wikiWritable } from "./data";
 import {
-	call,
-	usePaged,
-	useWikiHome,
-	useWikiPage,
-	wikiOwner,
-	wikiWritable,
-} from "./data";
-import {
-	MAP_BACK,
 	PagedFooter,
 	PageRows,
 	useScrollToHash,
-	WIKI_BACK,
 	WikiFrame,
 	WikiLink,
 } from "./Frame";
+import { type OnMap, useOnMap } from "./linked";
+import { onMapSummary } from "./onMap";
+import { revisionNumbers, useRevisions } from "./revisionList";
 import { pageHref, specialHref } from "./route";
 import { goto } from "./router";
 
 export const LICENCE_URL = "https://creativecommons.org/licenses/by-sa/4.0/";
 
-/** The page of a slug, with its content, its links, and what can be done with it. */
-export function ArticleRoute(props: { slug: string; home?: boolean }) {
-	const { slug, home = false } = props;
+/** The page of a slug: its text, what is on the map, and what can be done with it. */
+export function ArticleRoute(props: { slug: string }) {
+	const { slug } = props;
 	const state = useWikiPage(slug);
 	const data = state.data;
+	const onMap = useOnMap(
+		slug,
+		data?.found === true && !data.page.deleted,
+		true,
+	);
 	useScrollToHash(data !== null);
 
 	if (data === null)
 		return (
-			<WikiFrame title={titleOfSlug(slug)} back={home ? MAP_BACK : WIKI_BACK}>
+			<WikiFrame title={titleOfSlug(slug)}>
 				{state.error ? (
 					<ErrorBox message={state.error} onRetry={state.reload} />
 				) : (
@@ -53,8 +53,7 @@ export function ArticleRoute(props: { slug: string; home?: boolean }) {
 	return (
 		<WikiFrame
 			title={page.title}
-			back={home ? MAP_BACK : WIKI_BACK}
-			actions={<PageActions page={page} />}
+			article={{ slug: page.slug, view: "read", page }}
 		>
 			{page.redirectedFrom && (
 				<p class="wiki-note">
@@ -65,12 +64,53 @@ export function ArticleRoute(props: { slug: string; home?: boolean }) {
 				<DeletedNotice page={page} />
 			) : (
 				<>
-					<Content body={page.body} slug={page.slug} />
-					<Backlinks slug={page.slug} />
+					<ArticleMeta page={page} onMap={onMap} />
+					<Content body={page.body} page={page} onMap={onMap} />
 					<Footer page={page} />
 				</>
 			)}
 		</WikiFrame>
+	);
+}
+
+/** Under the tabs: the page's tags, and how many things on the map show it, with the way there. */
+function ArticleMeta(props: { page: WikiPage; onMap: OnMap }) {
+	const { page, onMap } = props;
+	const tags = propertyValues(page.properties.tags ?? "");
+	const linked = onMap.linked.data;
+	const summary = linked
+		? onMapSummary({
+				features: linked.features.length,
+				layers: linked.layers.length,
+				players: linked.players.length,
+			})
+		: null;
+	if (tags.length === 0 && summary === null) return null;
+	return (
+		<div class="wiki-meta">
+			{tags.length > 0 && (
+				<ul class="wiki-tags" aria-label="Tags">
+					{tags.map((tag) => (
+						<li key={tag}>
+							<WikiLink href={specialHref("Tags", { tag })} class="wiki-tag">
+								{tag}
+							</WikiLink>
+						</li>
+					))}
+				</ul>
+			)}
+			{summary !== null && (
+				<span class="wiki-onmap">
+					<span>On the map: {summary}</span>
+					<span class="wiki-sep" aria-hidden="true">
+						·
+					</span>
+					<AppLink href={onMap.mapHref} class="btn small">
+						Show on map
+					</AppLink>
+				</span>
+			)}
+		</div>
 	);
 }
 
@@ -80,8 +120,8 @@ function MissingPage(props: { slug: string }) {
 	const title = titleOfSlug(slugOf(slug));
 	const writable = wikiWritable.value;
 	return (
-		<WikiFrame title={title} back={WIKI_BACK}>
-			<section class="page-section wiki-missing-page">
+		<WikiFrame title={title}>
+			<section class="page-section wiki-missing">
 				<p>
 					There is no page called <strong>{title}</strong> yet.
 				</p>
@@ -106,7 +146,9 @@ function MissingPage(props: { slug: string }) {
 					</WikiLink>
 				</div>
 			</section>
-			<Backlinks slug={slug} startOpen />
+			<footer class="wiki-footer">
+				<Backlinks slug={slug} startOpen />
+			</footer>
 		</WikiFrame>
 	);
 }
@@ -121,11 +163,13 @@ export function DeletedNotice(props: {
 		if (await restorePage(page.slug)) props.onRestored?.();
 	};
 	return (
-		<section class="page-section wiki-deleted" role="status">
-			<h2>This page was deleted</h2>
-			<p class="muted">
-				Deleted {formatTime(page.updatedAt)} by {page.author.username}.
-			</p>
+		<section class="wiki-note wiki-deleted" role="status">
+			<div>
+				<p>This page was deleted.</p>
+				<p class="muted">
+					Deleted {formatTime(page.updatedAt)} by {page.author.username}.
+				</p>
+			</div>
 			<div class="group">
 				{page.canDelete && !readOnly.value && (
 					<button type="button" class="btn primary" onClick={restore}>
@@ -140,94 +184,28 @@ export function DeletedNotice(props: {
 	);
 }
 
-/** The buttons of a page's title bar. */
-function PageActions(props: { page: WikiPage }) {
+/** Below the text: who edited it last, what links here (collapsed), and the licence. */
+function Footer(props: { page: WikiPage }) {
 	const { page } = props;
-	const writable = !readOnly.value;
-	const owner = wikiOwner.value;
-	const [deleting, setDeleting] = useState(false);
-	const home = useWikiHome(owner && !page.deleted);
-	const isHome = home.data?.pageId === page.id;
 	return (
-		<>
-			{page.canEdit && writable && !page.deleted && (
-				<WikiLink href={pageHref(page.slug, "edit")} class="btn small primary">
-					Edit
-				</WikiLink>
-			)}
-			<WikiLink href={pageHref(page.slug, "history")} class="btn small">
-				History
-			</WikiLink>
-			{page.canDelete && writable && !page.deleted && (
-				<button
-					type="button"
-					class="btn small danger"
-					onClick={() => setDeleting(true)}
-				>
-					Delete
-				</button>
-			)}
-			{owner && !page.deleted && (
-				<button
-					type="button"
-					class="btn small"
-					aria-pressed={isHome}
-					onClick={async () => {
-						await setHomePage(isHome ? null : page.slug);
-						home.reload();
-					}}
-				>
-					{isHome ? "Remove as home page" : "Set as home page"}
-				</button>
-			)}
-			{deleting && (
-				<DeleteDialog slug={page.slug} onClose={() => setDeleting(false)} />
-			)}
-		</>
-	);
-}
-
-function DeleteDialog(props: { slug: string; onClose: () => void }) {
-	const [comment, setComment] = useState("");
-	const [busy, setBusy] = useState(false);
-	const submit = async () => {
-		setBusy(true);
-		const ok = await deletePage(props.slug, comment.trim());
-		setBusy(false);
-		if (ok) props.onClose();
-	};
-	return (
-		<Modal title="Delete page" onClose={props.onClose}>
+		<footer class="wiki-footer">
 			<p>
-				The page is hidden, and its title is free for another page. Its history
-				is kept, and its creator or a moderator can restore it.
+				Last edited by <strong>{page.author.username}</strong>,{" "}
+				<time dateTime={new Date(page.updatedAt).toISOString()}>
+					{formatTime(page.updatedAt)}
+				</time>
+				{" · "}
+				<WikiLink href={pageHref(page.slug, "history")}>History</WikiLink>
 			</p>
-			<div class="field">
-				<label class="field-control">
-					<span class="label">Reason (optional)</span>
-					<input
-						type="text"
-						value={comment}
-						maxLength={300}
-						onInput={(e) => setComment(e.currentTarget.value)}
-					/>
-				</label>
-			</div>
-			<div class="modal-actions">
-				<button
-					type="button"
-					class="btn danger"
-					disabled={busy}
-					onClick={submit}
-				>
-					Delete page
-				</button>
-				<span class="spacer" />
-				<button type="button" class="btn" onClick={props.onClose}>
-					Cancel
-				</button>
-			</div>
-		</Modal>
+			<Backlinks slug={page.slug} />
+			<p class="muted wiki-licence">
+				Text is available under the{" "}
+				<a href={LICENCE_URL} target="_blank" rel="noopener noreferrer">
+					Creative Commons Attribution-ShareAlike 4.0
+				</a>{" "}
+				licence (CC BY-SA 4.0).
+			</p>
+		</footer>
 	);
 }
 
@@ -236,7 +214,7 @@ function Backlinks(props: { slug: string; startOpen?: boolean }) {
 	const [open, setOpen] = useState(props.startOpen ?? false);
 	return (
 		<details
-			class="wiki-section wiki-backlinks"
+			class="wiki-backlinks"
 			open={props.startOpen}
 			onToggle={(e) => setOpen(e.currentTarget.open)}
 		>
@@ -267,33 +245,11 @@ function BacklinkList(props: { slug: string }) {
 	);
 }
 
-function Footer(props: { page: WikiPage }) {
-	const { page } = props;
-	return (
-		<footer class="wiki-footer">
-			<p>
-				Last edited by <strong>{page.author.username}</strong>,{" "}
-				<time dateTime={new Date(page.updatedAt).toISOString()}>
-					{formatTime(page.updatedAt)}
-				</time>
-				{" · "}
-				<WikiLink href={pageHref(page.slug, "history")}>History</WikiLink>
-			</p>
-			<p class="muted wiki-licence">
-				Text is available under the{" "}
-				<a href={LICENCE_URL} target="_blank" rel="noopener noreferrer">
-					Creative Commons Attribution-ShareAlike 4.0
-				</a>{" "}
-				licence (CC BY-SA 4.0).
-			</p>
-		</footer>
-	);
-}
-
 /** An old revision of a page, as it was (`?oldid=`), with what can be done with it. */
 export function RevisionRoute(props: { slug: string; oldid: number }) {
 	const { slug, oldid } = props;
 	const page = useWikiPage(slug);
+	const history = useRevisions(slug);
 	const rev = useAsync<
 		{ found: false } | { found: true; rev: WikiRevision }
 	>(async () => {
@@ -307,14 +263,14 @@ export function RevisionRoute(props: { slug: string; oldid: number }) {
 	if (page.data === null || rev.data === null) {
 		const error = page.error ?? rev.error;
 		return (
-			<WikiFrame title={titleOfSlug(slug)} back={WIKI_BACK}>
+			<WikiFrame title={titleOfSlug(slug)}>
 				{error ? <ErrorBox message={error} /> : <Loading />}
 			</WikiFrame>
 		);
 	}
 	if (!rev.data.found)
 		return (
-			<WikiFrame title={titleOfSlug(slug)} back={WIKI_BACK}>
+			<WikiFrame title={titleOfSlug(slug)}>
 				<Empty>There is no such revision of this page.</Empty>
 			</WikiFrame>
 		);
@@ -326,24 +282,21 @@ export function RevisionRoute(props: { slug: string; oldid: number }) {
 		!current.deleted &&
 		!r.deleted &&
 		r.id !== current.revisionId;
+	const number = revisionNumbers(history.data ?? []).get(r.id);
 	return (
-		<WikiFrame
-			title={r.title}
-			back={WIKI_BACK}
-			actions={
-				current && (
-					<WikiLink href={pageHref(slug)} class="btn small">
-						Current version
-					</WikiLink>
-				)
-			}
-		>
+		<WikiFrame title={r.title} article={{ slug, view: "read", page: current }}>
 			<section class="wiki-note wiki-old-revision" role="note">
 				<p>
-					This is revision {r.id} of this page, saved {formatTime(r.createdAt)}{" "}
-					by {r.author.username}.{r.comment && <> Summary: “{r.comment}”.</>}
+					This is {number ? `revision ${number}` : "an older revision"} of this
+					page, saved {formatTime(r.createdAt)} by {r.author.username}.
+					{r.comment && <> Summary: “{r.comment}”.</>}
 				</p>
 				<div class="group">
+					{current && (
+						<WikiLink href={pageHref(slug)} class="btn small">
+							Current version
+						</WikiLink>
+					)}
 					{r.previousId !== null && (
 						<WikiLink
 							href={pageHref(slug, "view", { oldid: r.previousId })}

@@ -551,6 +551,15 @@ img.banner,
 	display: flex;
 	align-items: flex-start;
 	gap: 8px;
+	min-width: 0;
+	max-width: 100%;
+}
+
+/* Signed out, the links and the log in button wrap onto a second row rather than run off a phone. */
+.account.guest {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	max-width: 100%;
 }
 
 /* While the server has jobs to do: how many, opening the list of them. */
@@ -1626,11 +1635,13 @@ img.banner,
  * ------------------------------------------------------------------------------------------- */
 .popup {
 	border-radius: var(--radius);
-	overflow: hidden;
+	overflow: hidden auto;
 	position: absolute;
 	z-index: 6;
 	width: 320px;
 	max-width: calc(100vw - 20px);
+	max-height: var(--popup-room, none);
+	overscroll-behavior: contain;
 	transform: translate(-50%, -100%);
 	background: var(--s1);
 	border: var(--bw) solid var(--line);
@@ -1740,29 +1751,38 @@ img.banner,
 	padding-inline: 6px;
 }
 
-/* A linked feature's popup: its page's summary, then the page's title, which opens it. */
+/* A linked feature's popup: the summary of its page, then the one wiki action in the footer. */
 .popup-page {
 	padding: 10px 12px 0;
 }
 
 .popup-page-summary {
-	margin: 0 0 6px;
+	margin: 0;
 	max-height: min(30vh, 220px);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	overflow-wrap: anywhere;
 }
 
-.popup-page-title {
+.popup-page-deleted {
 	margin: 0;
-	font-weight: 600;
+	padding: 10px 12px 0;
+	font-size: 13px;
+	color: var(--muted);
 	overflow-wrap: anywhere;
 }
 
-.popup-page-deleted {
-	margin: 0 0 6px;
-	color: var(--muted);
-	overflow-wrap: anywhere;
+/* The wiki action takes a row of its own; a long page title is cut short with an ellipsis. */
+.popup-actions .btn.popup-wiki {
+	flex-basis: 100%;
+	min-width: 0;
+	gap: 0;
+}
+
+.popup-wiki-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 /* Right-click menu of the map */
@@ -2496,6 +2516,7 @@ img.banner,
 		width: auto;
 		max-width: none;
 		transform: none;
+		max-height: none;
 	}
 
 	.popup.below {
@@ -3987,6 +4008,46 @@ a.player-name:hover .player-label {
 	text-align: left;
 }
 
+/* A layer's or a player's wiki page as one row: its title, then the buttons that change it. */
+.page-link-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-width: 0;
+}
+
+.page-link-name {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.page-link-title {
+	font-weight: 600;
+}
+
+.linked-page-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 12px;
+}
+
 .linked-page-title {
 	margin-bottom: 4px;
+}
+
+.linked-page-edit {
+	font-size: 14px;
+}
+
+/* A player without a wiki page: the one line that links or creates it, without a card of its own. */
+.player-wiki {
+	margin: 0 0 16px;
+}
+
+.player-wiki .page-link-row {
+	justify-content: flex-start;
 }

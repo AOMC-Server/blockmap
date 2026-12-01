@@ -3,6 +3,51 @@ import { polylineLength } from "./smooth";
 
 const segment = (a: Pt, b: Pt) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
+/**
+ * The page badge that marks a linked feature: a sheet of paper with a dark edge and three lines of
+ * text, one pixel per cell. "#" is the edge, "p" the paper and "l" a line of text. It is drawn
+ * with rectangles, so it stays sharp at any zoom and pixel ratio.
+ */
+const PAGE_BADGE_ROWS = [
+	"#########",
+	"#ppppppp#",
+	"#lllllll#",
+	"#ppppppp#",
+	"#lllllll#",
+	"#ppppppp#",
+	"#llllppp#",
+	"#ppppppp#",
+	"#########",
+];
+
+export const PAGE_BADGE_W = 9;
+export const PAGE_BADGE_H = 9;
+
+export type BadgeTone = "edge" | "paper" | "ink";
+export type BadgeRect = { x: number; y: number; w: number; h: number };
+
+const TONE_OF: Record<string, BadgeTone> = {
+	"#": "edge",
+	p: "paper",
+	l: "ink",
+};
+
+/** The rectangles of each tone of the page badge, with (0, 0) at its top-left corner. */
+export const PAGE_BADGE: Record<BadgeTone, BadgeRect[]> = (() => {
+	const out: Record<BadgeTone, BadgeRect[]> = { edge: [], paper: [], ink: [] };
+	PAGE_BADGE_ROWS.forEach((row, y) => {
+		let x = 0;
+		while (x < row.length) {
+			const cell = row[x] as string;
+			let end = x + 1;
+			while (end < row.length && row[end] === cell) end++;
+			out[TONE_OF[cell] as BadgeTone].push({ x, y, w: end - x, h: 1 });
+			x = end;
+		}
+	});
+	return out;
+})();
+
 /** The point halfway along a polyline, by length: where a line's page marker sits. Null for no points. */
 export function halfwayAlong(points: readonly Pt[]): Pt | null {
 	const first = points[0];

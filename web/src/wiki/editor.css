@@ -1,0 +1,764 @@
+/*
+ * The editor of a page, its properties form, the block builder and the Help page. Only block-ui
+ * tokens and components, so it follows the light and dark modes, the dimension palettes and the
+ * four styles.
+ */
+
+/* ---------------------------------------------------------------------------------------------
+ * The form: one panel per part (title, properties, content), the save bar at the bottom.
+ * ------------------------------------------------------------------------------------------- */
+.wiki-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.editor-section {
+	margin: 0;
+	padding: 14px 16px 16px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius);
+	box-shadow: var(--surface-shadow);
+}
+
+.editor-section > .field {
+	margin: 0;
+}
+
+.editor-section-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+	margin: 0 0 12px;
+}
+
+.editor-section-head h2 {
+	margin: 0;
+}
+
+.editor-section-head .hint {
+	margin: 0;
+	max-width: 60ch;
+}
+
+.editor-views {
+	margin-left: auto;
+	align-items: center;
+}
+
+.editor-help {
+	align-self: center;
+	font-size: 14px;
+	white-space: nowrap;
+}
+
+/* Code in the text of the editor and of Help stays whole: names and values are not broken up. */
+.wiki-editor code,
+.block-builder code,
+.help-page code {
+	word-break: normal;
+	overflow-wrap: anywhere;
+}
+
+.editor-licence {
+	margin: 0;
+	font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The toolbar above the source: marks, links, then the insert menu.
+ * ------------------------------------------------------------------------------------------- */
+.editor-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 8px;
+	padding: 6px;
+	background: var(--well);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+}
+
+.editor-toolbar-group {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.editor-toolbar-group + .editor-toolbar-group {
+	padding-left: 6px;
+	border-left: var(--bw) solid var(--s3);
+}
+
+.editor-tool {
+	min-width: 34px;
+	font-size: 13px;
+}
+
+.editor-tool strong,
+.editor-tool em {
+	font-size: 14px;
+}
+
+.editor-tool-text {
+	font-size: 13px;
+}
+
+.editor-tool-code {
+	font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	font-size: 12px;
+}
+
+/* The insert menu: a list of blocks, grouped, each with a name and what it does. */
+.editor-insert {
+	position: relative;
+}
+
+.editor-insert > summary {
+	list-style: none;
+	cursor: pointer;
+}
+
+.editor-insert > summary::-webkit-details-marker {
+	display: none;
+}
+
+.editor-insert-list {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 20;
+	width: min(360px, calc(100vw - 32px));
+	max-height: min(60vh, 480px);
+	overflow-y: auto;
+	padding: 6px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius);
+	box-shadow: var(--surface-shadow);
+}
+
+.editor-insert-cat {
+	margin: 8px 8px 4px;
+	font: 700 11px / 1.2 var(--sans);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.editor-insert-cat:first-child {
+	margin-top: 4px;
+}
+
+.editor-insert-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 100%;
+	padding: 7px 8px;
+	text-align: left;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.editor-insert-item:hover,
+.editor-insert-item:focus-visible {
+	background: var(--s2);
+}
+
+.editor-insert-name {
+	font-weight: 600;
+}
+
+.editor-insert-desc {
+	font-size: 13px;
+	color: var(--muted);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The source and the preview: the view tabs decide which are shown.
+ * ------------------------------------------------------------------------------------------- */
+.wiki-editor-panes {
+	gap: 14px;
+	margin: 0;
+}
+
+.wiki-editor-panes[data-view="write"],
+.wiki-editor-panes[data-view="preview"] {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.wiki-editor-panes .wiki-pane[hidden] {
+	display: none;
+}
+
+.wiki-editor .wiki-source-text {
+	display: block;
+	width: 100%;
+	min-height: 340px;
+	resize: vertical;
+}
+
+.wiki-editor .wiki-preview {
+	min-height: 340px;
+	background: var(--well);
+}
+
+.wiki-editor .wiki-pane .field {
+	margin: 0;
+}
+
+.editor-source-hint {
+	margin: 6px 0 0;
+	font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Properties: one row per property, names and values in columns that line up.
+ * ------------------------------------------------------------------------------------------- */
+.editor-props-head,
+.editor-prop {
+	display: grid;
+	grid-template-columns: minmax(104px, 30%) minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+}
+
+.editor-props-head {
+	margin: 0 0 4px;
+}
+
+.editor-props-head .label {
+	margin: 0;
+}
+
+.editor-prop-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.editor-prop input {
+	width: 100%;
+	min-width: 0;
+}
+
+.editor-prop-error {
+	grid-column: 1 / -1;
+	margin: -2px 0 0;
+	font-size: 13px;
+}
+
+.editor-props-empty {
+	margin: 0 0 8px;
+	font-size: 14px;
+}
+
+.editor-props-actions {
+	margin-top: 10px;
+}
+
+.editor-props-note {
+	margin: 10px 0 0;
+	font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The save bar: the summary of the change, Cancel and Save, always in reach at the bottom.
+ * ------------------------------------------------------------------------------------------- */
+.editor-savebar {
+	position: sticky;
+	bottom: 0;
+	z-index: 5;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+	padding: 10px 12px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius);
+	box-shadow: var(--surface-shadow);
+}
+
+.editor-savebar input {
+	flex: 1 1 200px;
+	min-width: 0;
+}
+
+.editor-savebar .group {
+	flex: none;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The block builder: a form and a live preview of the block as it will read.
+ * ------------------------------------------------------------------------------------------- */
+.block-builder {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	min-width: 0;
+}
+
+.block-builder > p {
+	margin: 0;
+}
+
+.block-builder-examples {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* A filter on a button: the text takes the button's colours, not a code box of its own. */
+.block-builder-examples code {
+	padding: 0;
+	background: none;
+	border: 0;
+	color: inherit;
+	font-size: 13px;
+}
+
+.block-builder-filter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	margin: 0;
+}
+
+.block-builder-filter input {
+	flex: 1 1 260px;
+	min-width: 0;
+}
+
+.block-count {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--muted);
+}
+
+.block-count.ok {
+	color: var(--ok);
+}
+
+.block-count.error {
+	color: var(--err);
+}
+
+.block-columns {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.block-columns legend {
+	padding: 0;
+	margin-bottom: 6px;
+}
+
+.block-columns-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 16px;
+}
+
+.block-columns-list .check {
+	margin: 0;
+}
+
+.block-sort {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+
+.block-sort select {
+	min-width: 180px;
+}
+
+.block-preview-head {
+	margin: 0 0 6px;
+}
+
+.block-preview {
+	max-height: 360px;
+	overflow: auto;
+	padding: 10px 12px;
+	background: var(--well);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+	overflow-wrap: anywhere;
+}
+
+.block-preview .wiki-table-wrap {
+	max-height: none;
+}
+
+.block-builder-foot {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: flex-end;
+	align-items: center;
+}
+
+.block-builder-foot .spacer {
+	flex: 1;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The picture and link dialogs.
+ * ------------------------------------------------------------------------------------------- */
+.dialog-results {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	max-height: 320px;
+	overflow-y: auto;
+}
+
+.dialog-result {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 100%;
+	padding: 8px 10px;
+	text-align: left;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.dialog-result:hover,
+.dialog-result:focus-visible,
+.dialog-result.active {
+	background: var(--s2);
+}
+
+.dialog-result-summary {
+	font-size: 13px;
+	color: var(--muted);
+}
+
+.picture-preview {
+	display: block;
+	max-width: 100%;
+	max-height: 240px;
+	height: auto;
+	margin: 0;
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The Help page: its contents, the cheat sheet, the blocks and the filter terms.
+ * ------------------------------------------------------------------------------------------- */
+.help-page {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.help-toc {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px 10px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius);
+}
+
+.help-toc a {
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: var(--s2);
+}
+
+.help-section {
+	padding: 4px 0 8px;
+	scroll-margin-top: 64px;
+}
+
+.help-section > h2 {
+	margin: 12px 0 10px;
+	padding-bottom: 6px;
+	border-bottom: 2px solid var(--s2);
+	scroll-margin-top: 64px;
+}
+
+.help-section > h3 {
+	margin: 18px 0 8px;
+	scroll-margin-top: 64px;
+}
+
+.help-category {
+	margin: 22px 0 4px;
+	padding-bottom: 4px;
+	border-bottom: var(--bw) solid var(--s2);
+	scroll-margin-top: 64px;
+}
+
+.help-block h4 {
+	margin: 0;
+	font-size: calc(var(--display-size) * 0.8);
+}
+
+.help-note {
+	margin: 6px 0 0;
+	font-size: 13px;
+}
+
+.help-section p,
+.help-block p {
+	margin: 0 0 10px;
+	line-height: 1.55;
+}
+
+.help-points {
+	margin: 0 0 12px;
+	padding-left: 1.2em;
+	line-height: 1.55;
+}
+
+.help-points li + li {
+	margin-top: 6px;
+}
+
+.help-label {
+	margin: 12px 0 4px;
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.help-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 14px;
+	table-layout: auto;
+}
+
+.help-table th,
+.help-table td {
+	padding: 7px 10px;
+	text-align: left;
+	vertical-align: top;
+	border: var(--bw) solid var(--s3);
+}
+
+.help-table th {
+	background: var(--s2);
+	font-weight: 600;
+}
+
+.help-table tbody tr:nth-child(even) {
+	background: var(--s1);
+}
+
+.help-table code,
+.help-source code {
+	font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	font-size: 13px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.help-cheat td:first-child {
+	width: 44%;
+}
+
+.help-cheat .wiki-markup > :is(p, ul, ol, blockquote) {
+	margin: 0;
+}
+
+.help-cheat .wiki-markup :is(h2, h3, h4, h5, h6) {
+	margin: 0;
+	font-size: 15px;
+	border: 0;
+}
+
+.help-cheat .wiki-markup .wiki-anchor {
+	display: none;
+}
+
+.help-cheat .wiki-markup .wiki-table-wrap {
+	margin: 0;
+}
+
+.help-sample-cell {
+	margin: 0;
+	padding: 0;
+	background: none;
+	border: 0;
+}
+
+.help-cheat .wiki-markup :is(ul, ol) {
+	padding-left: 1.4em;
+}
+
+.help-cheat .wiki-markup blockquote {
+	margin: 0;
+}
+
+.help-source {
+	margin: 0 0 12px;
+	padding: 8px 10px;
+	overflow-x: auto;
+	background: var(--well);
+	border: var(--bw) solid var(--s3);
+	border-radius: var(--radius-sm);
+}
+
+.help-source code {
+	padding: 0;
+	background: none;
+	border: 0;
+	white-space: pre;
+	overflow-wrap: normal;
+}
+
+.help-sample {
+	margin: 0 0 12px;
+	padding: 10px 12px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+	overflow-x: auto;
+}
+
+.help-sample .wiki-markup > :last-child {
+	margin-bottom: 0;
+}
+
+.help-block {
+	padding: 12px 0 14px;
+	border-bottom: 2px solid var(--s2);
+	scroll-margin-top: 64px;
+}
+
+.help-block:last-child {
+	border-bottom: 0;
+}
+
+.help-block-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	margin: 0 0 6px;
+}
+
+.help-block-head h4 {
+	margin: 0;
+}
+
+.help-block-head .badge {
+	font-size: 10px;
+}
+
+.help-attribute-example {
+	font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+	.help-table th,
+	.help-table td {
+		padding: 6px 7px;
+	}
+
+	/* Each formatting example is a block of its own: what you type, then what readers see. */
+	.help-cheat thead {
+		display: none;
+	}
+
+	.help-cheat,
+	.help-cheat tbody,
+	.help-cheat tr,
+	.help-cheat td {
+		display: block;
+		width: 100%;
+	}
+
+	.help-cheat tr {
+		border: var(--bw) solid var(--s3);
+	}
+
+	.help-cheat tr + tr {
+		margin-top: 8px;
+	}
+
+	.help-cheat td {
+		border: 0;
+		padding: 6px 8px;
+	}
+
+	.help-cheat td + td {
+		border-top: var(--bw) solid var(--s3);
+	}
+
+	/* A section jumped to lands below the taller title bar of a phone (see styles.css). */
+	.page-root .help-page .help-section[id],
+	.page-root .help-page .help-block[id] {
+		scroll-margin-top: 112px;
+	}
+
+	.editor-section {
+		padding: 12px 12px 14px;
+	}
+
+	.editor-props-head,
+	.editor-prop {
+		grid-template-columns: minmax(84px, 34%) minmax(0, 1fr) auto;
+		gap: 6px;
+	}
+
+	.editor-insert-list {
+		position: fixed;
+		top: auto;
+		left: 12px;
+		right: 12px;
+		bottom: 12px;
+		width: auto;
+		max-height: 70vh;
+	}
+
+	.editor-section-head .hint {
+		max-width: none;
+	}
+
+	/* The toolbar wraps: its groups are told apart by the gap, not by a rule that may start a row. */
+	.editor-toolbar {
+		gap: 6px 4px;
+	}
+
+	.editor-toolbar-group + .editor-toolbar-group {
+		padding-left: 0;
+		border-left: 0;
+	}
+
+	.editor-views {
+		margin-left: 0;
+	}
+}

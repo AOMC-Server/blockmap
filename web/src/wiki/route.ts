@@ -6,6 +6,7 @@ export const SPECIAL_PAGES = [
 	"MissingPages",
 	"Tags",
 	"Search",
+	"Help",
 ] as const;
 
 export type SpecialName = (typeof SPECIAL_PAGES)[number];

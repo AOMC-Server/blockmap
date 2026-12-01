@@ -255,6 +255,11 @@ describe("directives", () => {
 	test("registered directives get the node and context", () => {
 		registerDirective({
 			name: "echo",
+			title: "Echo",
+			description: "Shows the value it is given.",
+			category: "Text",
+			attributes: [{ name: "v", description: "The value." }],
+			example: "::echo{v=1}",
 			forms: ["leaf", "text"],
 			render: (node, ctx) => (
 				<span class="echo">

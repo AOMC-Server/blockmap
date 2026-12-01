@@ -37,9 +37,12 @@ export function LoginButton() {
 
 	if (!u) {
 		return (
-			<div class="account dock">
+			<div class="account dock guest">
 				<a class="btn" href="/stats" title="Statistics and leaderboard">
 					Stats
+				</a>
+				<a class="btn" href="/wiki" title="The wiki: pages about the map">
+					Wiki
 				</a>
 				<a
 					class="btn"
@@ -80,6 +83,14 @@ export function LoginButton() {
 				aria-label="Stats"
 			>
 				<ActionContent icon="stats" label="Stats" />
+			</a>
+			<a
+				class="btn account-action"
+				href="/wiki"
+				title="The wiki: pages about the map"
+				aria-label="Wiki"
+			>
+				<ActionContent icon="wiki" label="Wiki" />
 			</a>
 			<a
 				class="btn account-action"

@@ -23,10 +23,8 @@ import { measureFrom } from "../tools/measure";
 import { formatBlocks } from "../tools/measureMath";
 import type { MarkupContext } from "../wiki/context";
 import { createPageForFeature } from "../wiki/featurePage";
-import { targetHref } from "../wiki/links";
 import { MarkupInline } from "../wiki/Markup";
 import { followMapLink } from "../wiki/mapLinks";
-import { isModifiedClick } from "../wiki/navigation";
 import { pageHref } from "../wiki/route";
 import { featureHistoryFor } from "./FeatureHistory";
 import { Banner } from "./icons";
@@ -36,46 +34,50 @@ import { copyWaypoint } from "./shareCommon";
 const PAGE_CONTEXT: MarkupContext = { onInternalLink: followMapLink };
 
 /**
- * A linked feature's text: the summary of its page (or of the section it names), the page's title
- * (a link that opens the page beside the map), and the Read button in the footer.
+ * A linked feature's text: the summary of its page (or of the section it names). The page is
+ * opened by the one wiki action in the footer (`ReadPage`).
  */
 function PagePreview(props: { page: PageLinkView }) {
 	const { page } = props;
 	if (page.deleted)
 		return (
-			<div class="popup-page">
-				<p class="popup-page-deleted">
-					The linked page “{page.title}” was deleted.{" "}
-					<a href={pageHref(page.slug)}>Open it</a> to restore it, or edit the
-					feature to link another page.
-				</p>
-			</div>
+			<p class="popup-page-deleted">
+				The linked page was deleted. <a href={pageHref(page.slug)}>Open it</a>
+			</p>
 		);
+	if (page.summary.trim() === "") return null;
 	return (
 		<div class="popup-page">
-			{page.summary.trim() !== "" && (
-				<p class="popup-page-summary">
-					<MarkupInline markdown={page.summary} context={PAGE_CONTEXT} />
-				</p>
-			)}
-			<p class="popup-page-title">
-				<a
-					href={targetHref({
-						kind: "wiki",
-						slug: page.slug,
-						section: page.section,
-					})}
-					onClick={(e) => {
-						if (e.defaultPrevented || isModifiedClick(e)) return;
-						e.preventDefault();
-						openWikiPage(page.slug, page.section, true);
-					}}
-				>
-					{page.title}
-					{page.section && <> § {page.section}</>}
-				</a>
+			<p class="popup-page-summary">
+				<MarkupInline markdown={page.summary} context={PAGE_CONTEXT} />
 			</p>
 		</div>
+	);
+}
+
+/**
+ * Opens a linked page beside the map: "Read more" when the page has the feature's name, else
+ * "Read “Page title”" with a long title cut short by an ellipsis.
+ */
+function ReadPage(props: { page: PageLinkView; name: string }) {
+	const { page } = props;
+	const sameName =
+		page.title.trim().toLowerCase() === props.name.trim().toLowerCase();
+	return (
+		<button
+			type="button"
+			class="btn small primary popup-wiki"
+			title={`Open “${page.title}” beside the map`}
+			onClick={() => openWikiPage(page.slug, page.section, true)}
+		>
+			{sameName ? (
+				"Read more"
+			) : (
+				<>
+					Read “<span class="popup-wiki-title">{page.title}</span>”
+				</>
+			)}
+		</button>
 	);
 }
 
@@ -98,10 +100,15 @@ export function Popup() {
 	const at = mv.blockToScreen(p.x, p.z);
 	const size = mv.getSize();
 	const left = Math.min(Math.max(at.x, 150), size.width - 150);
-	const placeBelow = at.y < 190;
-	const top = placeBelow
-		? at.y + 14
-		: at.y - (feature.type === "pin" ? 34 : 12);
+	// Above the feature, unless there is too little room there for a full popup (about 430 px
+	// with a page's text); then below it, if that has more room. The popup never runs off the map.
+	const anchor = feature.type === "pin" ? 34 : 12;
+	const roomAbove = at.y - anchor - 70;
+	// The hotbar takes the bottom of the map.
+	const roomBelow = size.height - (at.y + 14) - 12 - 80;
+	const placeBelow = at.y < 190 || (roomAbove < 430 && roomBelow > roomAbove);
+	const top = placeBelow ? at.y + 14 : at.y - anchor;
+	const room = Math.max(placeBelow ? roomBelow : roomAbove, 120);
 	const dye = feature.color ?? layer.color;
 	const editable = !!home && home.canEdit && canEditMap.value;
 	const page = feature.page;
@@ -121,7 +128,11 @@ export function Popup() {
 		<div class="palette-scope" {...dyeScope(dye)}>
 			<div
 				class={`popup ${placeBelow ? "below" : ""}`}
-				style={{ left: `${left}px`, top: `${top}px` }}
+				style={{
+					left: `${left}px`,
+					top: `${top}px`,
+					"--popup-room": `${room}px`,
+				}}
 				role="dialog"
 				aria-label={featureTitle(feature)}
 			>
@@ -204,17 +215,26 @@ export function Popup() {
 					feature.popup && <PopupText text={feature.popup} />
 				)}
 				<div class="popup-footer">
-					<div class="popup-actions">
-						{page && !page.deleted && (
+					{page && !page.deleted && (
+						<div class="popup-actions">
+							<ReadPage page={page} name={feature.name} />
+						</div>
+					)}
+					{editable && !page && (
+						<div class="popup-actions">
 							<button
 								type="button"
-								class="btn small primary"
-								title="Open the page beside the map"
-								onClick={() => openWikiPage(page.slug, page.section, true)}
+								class="btn small popup-wiki"
+								title="Make a wiki page from this feature's text, and link the feature to it"
+								onClick={() =>
+									void createPageForFeature(feature.id, feature.name)
+								}
 							>
-								Read
+								Create wiki page
 							</button>
-						)}
+						</div>
+					)}
+					<div class="popup-actions">
 						<button
 							type="button"
 							class="btn small"
@@ -257,18 +277,6 @@ export function Popup() {
 						)}
 					</div>
 					<div class="popup-actions">
-						{editable && !page && (
-							<button
-								type="button"
-								class="btn small"
-								title="Make a wiki page from this feature's text, and link the feature to it"
-								onClick={() =>
-									void createPageForFeature(feature.id, feature.name)
-								}
-							>
-								Create page
-							</button>
-						)}
 						{editable && (
 							<button
 								type="button"

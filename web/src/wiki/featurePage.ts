@@ -5,8 +5,8 @@ import { navigate } from "./navigation";
 import { pageHref } from "./route";
 
 /**
- * "Create page" on a feature (W5.5): the server makes a page with the feature's popup text as its
- * first paragraph and links the feature to it, in one step. The page's editor then opens, at
+ * "Create wiki page" on a feature (W5.5): the server makes a page with the feature's short text as
+ * its first paragraph and links the feature to it, in one step. The page's editor then opens, at
  * /wiki/<slug>/edit. The title is asked for first, as the feature's name; a title that is taken
  * or not allowed is asked for again. Returns false when nothing was created.
  */

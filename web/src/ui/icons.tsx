@@ -15,6 +15,7 @@ const ICONS = {
 	more: "more.png",
 	stats: "stats.png",
 	players: "players.png",
+	wiki: "wiki.png",
 	settings: "settings.png",
 	privacy: "privacy.png",
 	logout: "logout.png",

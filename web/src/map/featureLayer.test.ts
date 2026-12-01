@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { View } from "@blockmap/shared/view";
+import { blockToScreen, type View } from "@blockmap/shared/view";
 import { FeatureLayer, type RenderLayer } from "./featureLayer";
 import { distToPolyline, type Pt } from "./geometry";
+import { markerPoint, PAGE_BADGE } from "./pageMarkers";
 import { smoothShape } from "./smooth";
 
 const size = { width: 1000, height: 700 };
@@ -388,17 +389,29 @@ describe("FeatureLayer styles", () => {
 	});
 });
 
-/** A canvas that records what is drawn: the arcs made, and the stroke colours set. */
+/** A canvas that records what is drawn: the arcs and rectangles made, and the colours set. */
 function recordingContext() {
 	const calls: string[] = [];
 	const strokes: string[] = [];
+	const rects: { fill: string; x: number; y: number; w: number; h: number }[] =
+		[];
+	let fill = "";
 	const ctx = new Proxy(
 		{},
 		{
-			get: (_t, prop) =>
-				prop === "getTransform" ? undefined : () => calls.push(String(prop)),
+			get: (_t, prop) => {
+				if (prop === "getTransform") return undefined;
+				return (...args: number[]) => {
+					calls.push(String(prop));
+					if (prop === "fillRect") {
+						const [x, y, w, h] = args as [number, number, number, number];
+						rects.push({ fill, x, y, w, h });
+					}
+				};
+			},
 			set: (_t, prop, value) => {
 				if (prop === "strokeStyle") strokes.push(String(value));
+				if (prop === "fillStyle") fill = String(value);
 				return true;
 			},
 		},
@@ -406,9 +419,14 @@ function recordingContext() {
 	return {
 		ctx,
 		arcs: () => calls.filter((c) => c === "arc").length,
+		fills: () => calls.filter((c) => c === "fillRect").length,
+		rects,
 		strokes,
 	};
 }
+
+/** The dark edge of the page badge, as drawn. */
+const BADGE_EDGE = "#1d160c";
 
 describe("FeatureLayer page markers and highlight", () => {
 	const shapes: RenderLayer["features"] = [
@@ -473,14 +491,16 @@ describe("FeatureLayer page markers and highlight", () => {
 		globalThis.Image = savedImage as typeof Image;
 	});
 
-	test("a page marker is drawn for each linked line and area in view, and none when hidden", () => {
-		// Only a line and an area: a pin's fallback dot is an arc too.
+	test("a page badge is drawn for each linked line and area in view, and none when hidden", () => {
+		// Only a line and an area: a pin's badge is drawn on its icon, which these tests do not load.
 		const shapesOnly = (linked: number[]): RenderLayer => ({
 			...withLinks(linked),
 			features: shapes
 				.slice(0, 2)
 				.map((f) => (linked.includes(f.id) ? { ...f, page: { id: 9 } } : f)),
 		});
+		const badgeRects =
+			PAGE_BADGE.edge.length + PAGE_BADGE.paper.length + PAGE_BADGE.ink.length;
 		const l = new FeatureLayer(() => {});
 		l.setFeatures([shapesOnly([1, 2])]);
 		const v: View = { centerX: 0, centerZ: 250, zoom: 0 };
@@ -491,8 +511,53 @@ describe("FeatureLayer page markers and highlight", () => {
 		off.setPageMarkers(false);
 		const hidden = recordingContext();
 		off.draw(hidden.ctx, v, size);
-		expect(on.arcs()).toBe(2);
-		expect(hidden.arcs()).toBe(0);
+		expect(on.fills() - hidden.fills()).toBe(2 * badgeRects);
+	});
+
+	/** The box that the badge's edge covers, on screen. */
+	const badgeBox = (
+		rects: { fill: string; x: number; y: number; w: number; h: number }[],
+	) => {
+		const edge = rects.filter((r) => r.fill === BADGE_EDGE);
+		return {
+			minX: Math.min(...edge.map((r) => r.x)),
+			maxX: Math.max(...edge.map((r) => r.x + r.w)),
+			minY: Math.min(...edge.map((r) => r.y)),
+			maxY: Math.max(...edge.map((r) => r.y + r.h)),
+		};
+	};
+
+	test("a line's badge is centred on its label point", () => {
+		const line = shapes[0] as RenderLayer["features"][number];
+		const l = new FeatureLayer(() => {});
+		l.setFeatures([
+			{ ...withLinks([]), features: [{ ...line, page: { id: 9 } }] },
+		]);
+		const v: View = { centerX: 0, centerZ: 250, zoom: 0 };
+		const rec = recordingContext();
+		l.draw(rec.ctx, v, size);
+		const [mx, mz] = markerPoint("line", [line.geometry as Pt[]]) as Pt;
+		const at = blockToScreen(v, size, mx + 0.5, mz + 0.5);
+		const b = badgeBox(rec.rects);
+		expect(Math.abs((b.minX + b.maxX) / 2 - at.x)).toBeLessThanOrEqual(1);
+		expect(Math.abs((b.minY + b.maxY) / 2 - at.y)).toBeLessThanOrEqual(1);
+	});
+
+	test("a pin's badge is on the top-right corner of its icon", () => {
+		const pin = shapes[2] as RenderLayer["features"][number];
+		const l = new FeatureLayer(() => {});
+		l.setFeatures([
+			{ ...withLinks([]), features: [{ ...pin, page: { id: 9 } }] },
+		]);
+		const v: View = { centerX: 0, centerZ: 250, zoom: 0 };
+		const rec = recordingContext();
+		l.draw(rec.ctx, v, size);
+		const at = blockToScreen(v, size, -50 + 0.5, 50 + 0.5);
+		const b = badgeBox(rec.rects);
+		expect(b.minX).toBeGreaterThan(at.x);
+		expect(b.maxX).toBeGreaterThanOrEqual(at.x + 10);
+		expect(b.minY).toBeLessThan(at.y - 20);
+		expect(b.maxY).toBeLessThanOrEqual(at.y - 12);
 	});
 
 	test("markers and the page's glow change how things look, not what can be clicked", () => {

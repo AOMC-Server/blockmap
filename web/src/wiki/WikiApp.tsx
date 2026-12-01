@@ -1,10 +1,10 @@
 import { Empty, ErrorBox, Loading } from "@aomc-server/block-ui";
 import { useEffect, useLayoutEffect } from "preact/hooks";
-import { LoadFailed, Page, usePageLoad } from "../ui/Page";
+import { LoadFailed, usePageLoad } from "../ui/Page";
 import { ArticleRoute, RevisionRoute } from "./Article";
 import { useWikiHome, wikiOwner } from "./data";
 import { EditorRoute } from "./Editor";
-import { MAP_BACK, WikiFrame } from "./Frame";
+import { WikiFrame } from "./Frame";
 import { HistoryRoute } from "./History";
 import { subscribeWiki } from "./live";
 import { parseWikiRoute, type WikiRoute } from "./route";
@@ -26,15 +26,15 @@ export function WikiApp() {
 
 	if (status === "loading")
 		return (
-			<Page title="Wiki" back={MAP_BACK}>
+			<WikiFrame title="Wiki">
 				<Loading />
-			</Page>
+			</WikiFrame>
 		);
 	if (status === "failed")
 		return (
-			<Page title="Wiki" back={MAP_BACK}>
+			<WikiFrame title="Wiki">
 				<LoadFailed retry={retry} />
-			</Page>
+			</WikiFrame>
 		);
 	const route = parseWikiRoute(loc.pathname, loc.search) ?? { kind: "unknown" };
 	return <WikiView route={route} />;
@@ -76,20 +76,20 @@ function WikiView(props: { route: WikiRoute }) {
 			);
 		case "unknown":
 			return (
-				<WikiFrame title="Not found" back={MAP_BACK}>
+				<WikiFrame title="Not found">
 					<Empty>This address is not a page of the wiki.</Empty>
 				</WikiFrame>
 			);
 	}
 }
 
-/** /wiki: the front page when one is set; otherwise the pages, with a hint for owners. */
+/** /wiki: the front page when one is set, laid out as any page; otherwise the list of pages, with a hint for owners. */
 function HomeRoute() {
 	const home = useWikiHome();
 	const owner = wikiOwner.value;
 	if (home.data === null)
 		return (
-			<WikiFrame title="Wiki" back={MAP_BACK}>
+			<WikiFrame title="Wiki">
 				{home.error ? (
 					<ErrorBox message={home.error} onRetry={home.reload} />
 				) : (
@@ -99,20 +99,21 @@ function HomeRoute() {
 		);
 	if (home.data.slug !== null)
 		return (
-			<ArticleRoute key={`home:${home.data.slug}`} slug={home.data.slug} home />
+			<ArticleRoute key={`home:${home.data.slug}`} slug={home.data.slug} />
 		);
 	return (
-		<WikiFrame title="Wiki" back={MAP_BACK}>
-			<section class="page-section wiki-home-empty">
-				<h2>No front page yet</h2>
-				{owner ? (
-					<p class="muted">
-						Open a page and choose <strong>Set as home page</strong> to show it
-						here.
+		<WikiFrame title="All pages">
+			<section class="wiki-note" role="note">
+				<div>
+					<p>
+						<strong>No front page yet.</strong>
 					</p>
-				) : (
-					<p class="muted">The front page has not been set yet.</p>
-				)}
+					<p class="muted">
+						{owner
+							? "Open a page and choose Set as home page in its ⋯ menu to show it here."
+							: "The front page has not been set yet."}
+					</p>
+				</div>
 			</section>
 			<AllPages />
 		</WikiFrame>

@@ -48,6 +48,7 @@ import {
 	toggleLayer,
 	user,
 } from "../state";
+import { createObjectPage, introduction } from "../wiki/objectPage";
 import { usePageSearch } from "../wiki/pageSearch";
 import { DyePicker } from "./DyePicker";
 import { Banner } from "./icons";
@@ -260,12 +261,16 @@ function LayerSettings(props: {
 			{editable && (
 				<section>
 					<h4 class="section-title">Wiki page</h4>
-					<p class="hint">The wiki page about this layer.</p>
 					<PageLinkForm
 						key={`${l.page?.id ?? 0}:${l.page?.section ?? ""}`}
 						label={`Wiki page of ${l.name}`}
 						link={l.page}
 						save={(page) => setLayerPage(l.id, page)}
+						create={{
+							label: "Create wiki page",
+							run: () =>
+								createObjectPage(l.name, introduction(l.name, "layer")),
+						}}
 					/>
 				</section>
 			)}

@@ -4,10 +4,36 @@ import type { DirectiveNode } from "./mdast";
 
 export type DirectiveForm = "text" | "leaf" | "container";
 
+/** Where a directive is listed: the insert menu and Help group by it. */
+export type DirectiveCategory = "Text" | "From the map" | "From the wiki";
+
+/**
+ * One thing a directive reads from the markup: `{name="…"}`. The name `[label]` stands for the
+ * text in square brackets after the directive's name (`:::note[Remember]`).
+ */
+export type DirectiveAttribute = {
+	name: string;
+	description: string;
+	/** A value as it is written in the markup, without the quotes. */
+	example?: string;
+	required?: boolean;
+};
+
 export type DirectiveDefinition = {
 	name: string;
+	/** The human name, as the insert menu and Help show it: "Note", "Feature table". */
+	title: string;
+	/** One plain sentence: what the directive shows. */
+	description: string;
+	category: DirectiveCategory;
 	/** The forms it accepts: `:name[…]` (text), `::name` (leaf), `:::name` … `:::` (container). */
 	forms: readonly DirectiveForm[];
+	attributes: readonly DirectiveAttribute[];
+	/**
+	 * Markdown source of an example. The insert menu writes it when nothing is selected, and Help
+	 * renders it live. Data examples use a filter that matches something on the demo map.
+	 */
+	example: string;
 	/**
 	 * Renders the directive. It runs as a component, so it may use hooks (to load data, keep state).
 	 * Attributes are `node.attributes`; see `directiveAttributes` for them as plain strings.

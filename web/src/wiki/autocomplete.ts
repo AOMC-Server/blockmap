@@ -87,7 +87,11 @@ export function applyDirective(
 	};
 }
 
-/** Directives whose name starts with `query` and that take the form the colons ask for. */
+/**
+ * Directives that take the form the colons ask for, whose name starts with `query`, then those
+ * with a word of their title that does (so `:table` finds the feature table). Names within a rank
+ * are alphabetical.
+ */
 export function matchDirectives(
 	defs: readonly DirectiveDefinition[],
 	query: string,
@@ -95,7 +99,20 @@ export function matchDirectives(
 ): DirectiveDefinition[] {
 	const form = FORM_OF[colons];
 	const q = query.toLowerCase();
-	return defs
-		.filter((d) => d.forms.includes(form) && d.name.toLowerCase().startsWith(q))
-		.sort((a, b) => a.name.localeCompare(b.name));
+	const ranked: { def: DirectiveDefinition; rank: number }[] = [];
+	for (const def of defs) {
+		if (!def.forms.includes(form)) continue;
+		if (def.name.toLowerCase().startsWith(q)) ranked.push({ def, rank: 0 });
+		else if (
+			q !== "" &&
+			def.title
+				.toLowerCase()
+				.split(/\s+/)
+				.some((w) => w.startsWith(q))
+		)
+			ranked.push({ def, rank: 1 });
+	}
+	return ranked
+		.sort((a, b) => a.rank - b.rank || a.def.name.localeCompare(b.def.name))
+		.map((r) => r.def);
 }

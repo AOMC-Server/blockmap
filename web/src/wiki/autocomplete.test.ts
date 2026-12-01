@@ -92,13 +92,27 @@ describe("applying a suggestion", () => {
 });
 
 describe("matchDirectives", () => {
-	const def = (name: string, forms: DirectiveDefinition["forms"]) =>
-		({ name, forms, render: () => null }) as DirectiveDefinition;
+	const def = (
+		name: string,
+		forms: DirectiveDefinition["forms"],
+		title = name,
+	) =>
+		({
+			name,
+			title,
+			description: `${title} description.`,
+			category: "Text",
+			attributes: [],
+			example: `:::${name}\n:::`,
+			forms,
+			render: () => null,
+		}) as DirectiveDefinition;
 	const defs = [
 		def("note", ["container", "text"]),
-		def("map", ["leaf"]),
+		def("map", ["leaf"], "Map picture"),
 		def("spoiler", ["container"]),
 		def("warning", ["container"]),
+		def("features", ["leaf"], "Feature table"),
 	];
 
 	test("names that start with the query, in the form the colons ask for", () => {
@@ -111,5 +125,13 @@ describe("matchDirectives", () => {
 		expect(matchDirectives(defs, "no", 1).map((d) => d.name)).toEqual(["note"]);
 		expect(matchDirectives(defs, "ma", 2).map((d) => d.name)).toEqual(["map"]);
 		expect(matchDirectives(defs, "ma", 3)).toEqual([]);
+	});
+
+	test("a word of the title matches too, after the names", () => {
+		expect(matchDirectives(defs, "table", 2).map((d) => d.name)).toEqual([
+			"features",
+		]);
+		expect(matchDirectives(defs, "pic", 2).map((d) => d.name)).toEqual(["map"]);
+		expect(matchDirectives(defs, "ma", 2).map((d) => d.name)).toEqual(["map"]);
 	});
 });

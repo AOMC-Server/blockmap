@@ -12,6 +12,7 @@ import type { Dye } from "@blockmap/shared/colors";
 import type { PageLinkInput, PageLinkView } from "@blockmap/shared/pageLinks";
 import type { Player } from "@blockmap/shared/players";
 import { parseBody } from "@blockmap/shared/wiki";
+import type { ComponentChildren } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { api, attempt, showNotice } from "../api";
 import { copyText } from "../clipboard";
@@ -24,10 +25,10 @@ import {
 	playerPageUrl,
 } from "../players";
 import { canEditMap, currentMap, isModerator, readOnly, user } from "../state";
-import { createOrFindPage } from "../wiki/actions";
 import { Content } from "../wiki/Content";
 import { useWikiPage, wikiWritable } from "../wiki/data";
 import { Markup } from "../wiki/Markup";
+import { createObjectPage, introduction } from "../wiki/objectPage";
 import { type PageSave, pageIssueOf, sectionTree } from "../wiki/pageLinks";
 import { pageHref } from "../wiki/route";
 import { usePageExistence } from "../wiki/usePageExistence";
@@ -207,9 +208,9 @@ async function setPlayerPage(
 
 /**
  * The wiki page a player is linked to (W7.2): its title, then its text, or only the section the
- * link names.
+ * link names. `tools` (the link's controls, for editors) sit under the title.
  */
-function LinkedPage(props: { link: PageLinkView }) {
+function LinkedPage(props: { link: PageLinkView; tools?: ComponentChildren }) {
 	const { link } = props;
 	const state = useWikiPage(link.slug);
 	const page = state.data?.found && !link.deleted ? state.data.page : null;
@@ -229,13 +230,21 @@ function LinkedPage(props: { link: PageLinkView }) {
 
 	return (
 		<section class="page-section linked-page">
-			<h2 class="linked-page-title">
-				<a href={pageHref(link.slug)}>{link.title}</a>
-			</h2>
+			<div class="linked-page-head">
+				<h2 class="linked-page-title">
+					<a href={pageHref(link.slug)}>{link.title}</a>
+				</h2>
+				{editable && !link.deleted && (
+					<a class="linked-page-edit" href={pageHref(link.slug, "edit")}>
+						Edit on wiki
+					</a>
+				)}
+			</div>
+			{props.tools}
 			{link.deleted && (
 				<p class="error-text">
 					This page was deleted. <a href={pageHref(link.slug)}>Open it</a> to
-					restore it, or change the link below.
+					restore it, or change the link.
 				</p>
 			)}
 			{section && (
@@ -354,6 +363,24 @@ export function PlayerPage(props: { playerKey: string }) {
 		);
 	};
 
+	const wikiLink =
+		player && editable ? (
+			<PageLinkForm
+				key={`${player.page?.id ?? 0}:${player.page?.section ?? ""}`}
+				label={`Wiki page of ${player.name}`}
+				link={player.page}
+				save={(page) => setPlayerPage(player.id, page)}
+				onSaved={state.reload}
+				showTitle={false}
+				changeLabel="Change link"
+				create={{
+					label: "Create wiki page",
+					run: () =>
+						createObjectPage(player.name, introduction(player.name, "player")),
+				}}
+			/>
+		) : null;
+
 	return (
 		<Page title={player?.name ?? "Player"}>
 			{status === "failed" && <LoadFailed retry={retry} />}
@@ -406,40 +433,9 @@ export function PlayerPage(props: { playerKey: string }) {
 						</div>
 					</div>
 
-					{player.page && <LinkedPage link={player.page} />}
-
-					{editable && (
-						<section class="page-section">
-							<h2>Wiki page</h2>
-							<PageLinkForm
-								key={`${player.page?.id ?? 0}:${player.page?.section ?? ""}`}
-								label={`Wiki page of ${player.name}`}
-								link={player.page}
-								save={(page) => setPlayerPage(player.id, page)}
-								onSaved={state.reload}
-								create={{
-									label: `Create page “${player.name}”`,
-									run: async () => {
-										const out = await createOrFindPage(player.name);
-										return out.ok
-											? {
-													ok: true,
-													page: {
-														slug: out.slug,
-														title: out.title,
-														section: null,
-													},
-												}
-											: out;
-									},
-								}}
-							/>
-							<p class="muted hint">
-								The linked page is shown above the features. Creating a page
-								makes an empty one with this player's name, or links the page
-								that already has that name.
-							</p>
-						</section>
+					{player.page && <LinkedPage link={player.page} tools={wikiLink} />}
+					{!player.page && wikiLink && (
+						<div class="player-wiki">{wikiLink}</div>
 					)}
 
 					<section class="page-section">

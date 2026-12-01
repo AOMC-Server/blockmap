@@ -36,7 +36,13 @@ import {
 	type Pt,
 	pointInPolygon,
 } from "./geometry";
-import { markerPoint } from "./pageMarkers";
+import {
+	type BadgeTone,
+	markerPoint,
+	PAGE_BADGE,
+	PAGE_BADGE_H,
+	PAGE_BADGE_W,
+} from "./pageMarkers";
 import { smoothShape } from "./smooth";
 import { viewportBlocks } from "./viewport";
 
@@ -94,10 +100,19 @@ export const MIN_CLUSTER_LEVEL = -2;
 const MAX_CLUSTER_LEVEL = 24;
 /** Side of a tile of the patterns that fill areas, in css pixels. */
 const PATTERN_SIZE = 8;
-/** A page marker: a small parchment disc with three lines of text, in css pixels. */
-const MARK_R = 5;
-const MARK_INK = "rgba(40, 28, 12, 0.9)";
-const MARK_PAPER = "#f3e9cf";
+/**
+ * The page badge (see `PAGE_BADGE`): a dark edge, white paper and dark text lines, so that it
+ * shows on light and dark terrain alike.
+ */
+const BADGE_COLOR: Record<BadgeTone, string> = {
+	edge: "#1d160c",
+	paper: "#fffdf6",
+	ink: "#4f3f24",
+};
+const BADGE_TONES: readonly BadgeTone[] = ["edge", "paper", "ink"];
+/** A pin's badge sits on the top-right corner of its icon: its left edge this far right of the pin, and its top at the icon's top. */
+const PIN_BADGE_DX = 6;
+const PIN_BADGE_DY = -ICON_H + 1;
 /** The glow around a feature that the open wiki page links to. */
 const HIGHLIGHT_GLOW = "rgba(255, 232, 102, 0.65)";
 const HIGHLIGHT_FILL = "rgba(255, 232, 102, 0.35)";
@@ -841,7 +856,7 @@ export class FeatureLayer {
 			ctx.fill();
 		}
 		if (this.showMarkers && markedPage(item.feature))
-			drawPageMarker(ctx, x + ICON_W / 2 - 3, y - ICON_H + 5);
+			drawPageMarker(ctx, x + PIN_BADGE_DX, y + PIN_BADGE_DY);
 		if (hittable) this.drawnPins.push({ x, y, item });
 	}
 
@@ -855,13 +870,17 @@ export class FeatureLayer {
 			if (!p.mark) continue;
 			const s = project(p.mark[0], p.mark[1]);
 			if (
-				s.x < -MARK_R ||
-				s.y < -MARK_R ||
-				s.x > size.width + MARK_R ||
-				s.y > size.height + MARK_R
+				s.x < -PAGE_BADGE_W ||
+				s.y < -PAGE_BADGE_H ||
+				s.x > size.width + PAGE_BADGE_W ||
+				s.y > size.height + PAGE_BADGE_H
 			)
 				continue;
-			drawPageMarker(ctx, s.x, s.y);
+			drawPageMarker(
+				ctx,
+				s.x - (PAGE_BADGE_W - 1) / 2,
+				s.y - (PAGE_BADGE_H - 1) / 2,
+			);
 		}
 	}
 
@@ -972,21 +991,18 @@ export class FeatureLayer {
 	}
 }
 
-/** A page marker centred on (x, y): a parchment disc with three lines of text. */
+/**
+ * The page badge with its top-left corner at (x, y), in css pixels. Whole pixels, so that its
+ * edges stay sharp; it is drawn in the same place whatever the zoom.
+ */
 function drawPageMarker(ctx: CanvasRenderingContext2D, x: number, y: number) {
-	ctx.beginPath();
-	ctx.arc(x, y, MARK_R, 0, Math.PI * 2);
-	ctx.fillStyle = MARK_PAPER;
-	ctx.fill();
-	ctx.moveTo(x - 2.5, y - 2);
-	ctx.lineTo(x + 2.5, y - 2);
-	ctx.moveTo(x - 2.5, y);
-	ctx.lineTo(x + 2.5, y);
-	ctx.moveTo(x - 2.5, y + 2);
-	ctx.lineTo(x + 1, y + 2);
-	ctx.strokeStyle = MARK_INK;
-	ctx.lineWidth = 1;
-	ctx.stroke();
+	const left = Math.round(x);
+	const top = Math.round(y);
+	for (const tone of BADGE_TONES) {
+		ctx.fillStyle = BADGE_COLOR[tone];
+		for (const r of PAGE_BADGE[tone])
+			ctx.fillRect(left + r.x, top + r.y, r.w, r.h);
+	}
 }
 
 /** One tile of a fill pattern, drawn at `scale` times its size so that it stays sharp on dense screens. */
