@@ -199,6 +199,34 @@ function fillSplit(arg: string): number {
 
 type Result = { text: string; file?: string; failed: boolean };
 
+/**
+ * The file name stem of each route: from the route, or `--name`. Routes whose stems would be the
+ * same (`zoom=-1` and `zoom=1`) get a number, so no two shots write the same file.
+ */
+const slugs = new Map<string, string>();
+{
+	const used = new Map<string, number>();
+	routes.forEach((route, i) => {
+		const base =
+			(values.name ??
+				route
+					.replace(/^https?:\/\/[^/]+/, "")
+					.replace(/[^A-Za-z0-9]+/g, "-")
+					.replace(/^-+|-+$/g, "")
+					.toLowerCase()
+					.slice(0, 80)) ||
+			"root";
+		const n = (used.get(base) ?? 0) + 1;
+		used.set(base, n);
+		slugs.set(
+			route,
+			n === 1 && !(values.name && routes.length > 1)
+				? base
+				: `${base}-${i + 1}`,
+		);
+	});
+}
+
 async function shoot(
 	context: Awaited<ReturnType<typeof newContext>>,
 	route: string,
@@ -207,14 +235,7 @@ async function shoot(
 	const url = route.startsWith("http")
 		? route
 		: base + (route.startsWith("/") ? route : `/${route}`);
-	const slug =
-		values.name ??
-		route
-			.replace(/^https?:\/\/[^/]+/, "")
-			.replace(/[^A-Za-z0-9]+/g, "-")
-			.replace(/^-+|-+$/g, "")
-			.toLowerCase()
-			.slice(0, 80);
+	const slug = slugs.get(route) ?? "root";
 	const file = join(
 		shotDir,
 		`${slug || "root"}-${width}${role ? `-${role}` : ""}${values.mode ? `-${values.mode}` : ""}${values.style ? `-${values.style}` : ""}.png`,
