@@ -73,6 +73,7 @@ The repository is bind-mounted, so the API restarts and the web app hot-reloads 
 | `bun run typecheck`   | `tsc` for every package                                      |
 | `bun run build`       | production web build into `web/dist` (served by the server)  |
 | `bun run db:generate` | generate a migration after editing `server/src/db/schema.ts` |
+| `bun run shot <route…>`  | screenshots and a health report of pages on a running server (see AGENTS.md) |
 
 Coming from Node: `npm install` is `bun install`, `npm run x` is `bun run x`, `npx tool` is `bunx tool`, and `npm test` is `bun run test`.
 

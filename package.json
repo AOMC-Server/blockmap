@@ -19,12 +19,16 @@
 		"import-xlsx": "bun scripts/import-xlsx.ts",
 		"resize-tiles": "bun scripts/resize-tiles.ts",
 		"wiki:reindex": "bun scripts/rebuild-wiki-index.ts",
-		"db:generate": "bun run --cwd server db:generate"
+		"db:generate": "bun run --cwd server db:generate",
+		"shot": "bun scripts/shot.ts",
+		"shot:login": "bun scripts/shot-login.ts",
+		"setup:browsers": "playwright install chromium"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.8",
+		"@e965/xlsx": "^0.20.3",
 		"@types/bun": "^1.4.5",
-		"typescript": "^7.0.2",
-		"@e965/xlsx": "^0.20.3"
+		"playwright": "1.65.1",
+		"typescript": "^7.0.2"
 	}
 }
