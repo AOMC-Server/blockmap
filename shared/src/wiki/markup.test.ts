@@ -184,6 +184,96 @@ describe("markup", () => {
 	});
 });
 
+describe("prose is not a directive", () => {
+	const prose = [
+		"Note:this",
+		"ratio 1:2",
+		"at 12:30",
+		"see:here",
+		"see :smile",
+		":smile",
+		"a:b",
+		"Café\u0301:x[y]",
+		"Note:this[x]{k=v} end",
+	];
+
+	test("no directive nodes, and the text is the source", () => {
+		for (const md of prose) {
+			const p = parseBody(md);
+			expect(find(p.tree, "textDirective")).toHaveLength(0);
+			expect(p.directiveCount).toBe(0);
+			expect(p.text).toBe(md);
+		}
+	});
+
+	test("prose inside a paragraph keeps the source", () => {
+		const md = "Meet at 12:30, ratio 1:2, Note:this and see:here.";
+		const p = parseBody(md);
+		expect(find(p.tree, "textDirective")).toHaveLength(0);
+		expect(p.text).toBe(md);
+		expect(plainText(md)).toBe(md);
+		expect(p.summary).toBe(md);
+	});
+
+	test("literal source is one text node, with wiki links still linked", () => {
+		const p = parseBody("Ask:[[Iron farm]] and Note:this[x]");
+		const para = p.tree.children[0] as { children: { type: string }[] };
+		expect(para.children.map((c) => c.type)).toEqual([
+			"text",
+			"wikiLink",
+			"text",
+		]);
+		expect(p.links).toEqual([{ slug: "Iron_farm", section: null }]);
+		expect(p.text).toBe("Ask:Iron farm and Note:this[x]");
+	});
+
+	test("real text directives still parse", () => {
+		for (const md of [
+			"Some :badge[new] text",
+			"Some :badge{color=red} text",
+			":badge[new]{color=red} at line start",
+			" :spoiler[x]",
+			"(:note[x])",
+			'"quoted":note[x]',
+			"tab\t:note[x]",
+			"a :b{c=d}",
+		]) {
+			expect(find(parseBody(md).tree, "textDirective")).toHaveLength(1);
+		}
+	});
+
+	test("a directive after a word character is prose, but the next one is not", () => {
+		const p = parseBody("Note:this and :badge[new]");
+		expect(find(p.tree, "textDirective")).toHaveLength(1);
+		expect(p.directiveCount).toBe(1);
+		expect(p.text).toBe("Note:this and new");
+	});
+
+	test("leaf and container directives are unaffected by prose", () => {
+		const p = parseBody(
+			"Note:this\n\n::map{filter=pin}\n\n:::note\nInside a:b\n:::\n",
+		);
+		expect(find(p.tree, "leafDirective")).toHaveLength(1);
+		expect(find(p.tree, "containerDirective")).toHaveLength(1);
+		expect(p.directiveCount).toBe(2);
+		expect(p.text).toContain("Inside a:b");
+	});
+
+	test("many prose colons do not count toward the directive limit", () => {
+		const md = Array.from({ length: 60 }, () => "a:b").join(" ");
+		expect(parseBody(md).directiveCount).toBe(0);
+		expect(parseBody(`${md}\n\n:note[x]`).directiveCount).toBe(1);
+	});
+
+	test("sections and summaries come from the source", () => {
+		const body = "Note:this ratio 1:2\n\n## See:here\n\nAt 12:30 :smile\n";
+		const p = parseBody(body);
+		expect(p.summary).toBe("Note:this ratio 1:2");
+		expect(p.sections[0]?.title).toBe("See:here");
+		expect(sectionSummary(body, "seehere")).toBe("At 12:30 :smile");
+	});
+});
+
 describe("sections", () => {
 	test("auto anchors, duplicates, depth", () => {
 		const p = parseBody(

@@ -16,7 +16,10 @@ import type {
 	RootContent,
 	Text,
 } from "mdast";
-import { directiveFromMarkdown } from "mdast-util-directive";
+import {
+	directiveFromMarkdown,
+	type TextDirective,
+} from "mdast-util-directive";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { toString as nodeText } from "mdast-util-to-string";
@@ -221,6 +224,43 @@ function annotateHeadings(tree: Root): Section[] {
 	return sections;
 }
 
+const WORD_CHAR = /[\p{L}\p{M}\p{N}_]/u;
+
+/**
+ * Text directives that are prose, not markup: `Note:this`, `12:30`, `see:here`, or a bare `:smile`
+ * with neither label nor attributes. They keep their source text.
+ */
+function isProse(node: TextDirective, source: string): boolean {
+	const { start, end } = node.position ?? {};
+	if (start?.offset === undefined || end?.offset === undefined) return false;
+	const before = [...source.slice(Math.max(0, start.offset - 2), start.offset)];
+	const preceded = WORD_CHAR.test(before.at(-1) ?? "");
+	return preceded || slice(source, node) === `:${node.name}`;
+}
+
+function literalProse(parent: Parent, source: string) {
+	const children: RootContent[] = [];
+	for (const child of parent.children as RootContent[]) {
+		if ("children" in child) literalProse(child, source);
+		const node: RootContent =
+			child.type === "textDirective" && isProse(child, source)
+				? {
+						type: "text",
+						value: slice(source, child),
+						position: child.position,
+					}
+				: child;
+		const last = children.at(-1);
+		if (node.type === "text" && last?.type === "text") {
+			last.value += node.value;
+			if (last.position && node.position) last.position.end = node.position.end;
+			continue;
+		}
+		children.push(node);
+	}
+	parent.children = children as typeof parent.children;
+}
+
 function parseTree(source: string): Root {
 	const tree = fromMarkdown(source, {
 		extensions: [
@@ -230,6 +270,7 @@ function parseTree(source: string): Root {
 		],
 		mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown()],
 	});
+	literalProse(tree, source);
 	linkify(tree);
 	return tree;
 }
