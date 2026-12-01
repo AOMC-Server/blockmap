@@ -88,6 +88,9 @@ export const centerBlock = computed(() => ({
 const hoverQuery = globalThis.matchMedia?.("(hover: none)");
 /** The crosshair was tapped: all of the interface is hidden for a screenshot until the map moves. */
 export const interfaceHidden = signal(false);
+
+/** Whether another screen (the wiki, settings…) is over the map: its keys and URL are left alone. */
+export const mapAway = signal(false);
 export const noHover = signal(hoverQuery?.matches ?? false);
 hoverQuery?.addEventListener("change", (e) => {
 	noHover.value = e.matches;

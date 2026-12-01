@@ -2,9 +2,11 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { activeFilter } from "../filter";
 import { isTyping } from "../map/input";
+import { navigate } from "../router";
 import {
 	activeTool,
 	isModerator,
+	mapAway,
 	rev,
 	type SidePanelName,
 	sidePanel,
@@ -164,11 +166,12 @@ export function Hotbar() {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+			if (mapAway.peek()) return;
 			if (document.querySelector(".modal-backdrop")) return;
 			const slot = slots.find((s) => s.key === e.key);
 			if (!slot) return;
 			e.preventDefault();
-			if (slot.href) location.href = slot.href;
+			if (slot.href) navigate(slot.href);
 			else slot.run?.();
 		};
 		window.addEventListener("keydown", onKey);

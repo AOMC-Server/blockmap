@@ -7,6 +7,7 @@ import {
 	embed,
 	interfaceHidden,
 	loadError,
+	mapAway,
 	sidePanel,
 } from "../state";
 import { uploadOpen } from "../upload";
@@ -54,6 +55,7 @@ function SidePanel() {
 
 export function App() {
 	const host = useRef<HTMLDivElement>(null);
+	const away = mapAway.value;
 
 	useEffect(() => {
 		if (host.current)
@@ -68,7 +70,8 @@ export function App() {
 		pageOpen.value !== null;
 	return (
 		<div
-			class={`app ${embed.value ? "embed" : ""} ${panelOpen ? "panel-open" : ""} ${activeTool.value === "measure" ? "measuring" : ""} ${interfaceHidden.value ? "ui-hidden" : ""}`}
+			aria-hidden={away}
+			class={`app ${away ? "away" : ""} ${embed.value ? "embed" : ""} ${panelOpen ? "panel-open" : ""} ${activeTool.value === "measure" ? "measuring" : ""} ${interfaceHidden.value ? "ui-hidden" : ""}`}
 		>
 			<div class="map-host" ref={host} />
 			{loadError.value && (

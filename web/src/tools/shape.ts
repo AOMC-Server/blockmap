@@ -788,7 +788,7 @@ export function createShapeEditor(opts: ShapeOptions) {
 
 		window.addEventListener("keydown", (e) => {
 			const d = state.value;
-			if (!d || !active() || isUiKeyTarget(e.target)) return;
+			if (!d || map.away || !active() || isUiKeyTarget(e.target)) return;
 			if (e.key === "Enter") {
 				// A focused button or link uses Enter itself.
 				if (d.mode === "draw" && !isInteractiveTarget(e.target) && finish())

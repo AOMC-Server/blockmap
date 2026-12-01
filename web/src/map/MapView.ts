@@ -174,6 +174,9 @@ export class MapView {
 
 	// Public API
 
+	/** Whether another screen covers the map: it then ignores the keyboard. */
+	away = false;
+
 	/** Scales the length of every camera animation (1 = default, 0 = none). */
 	setMotionScale(scale: number) {
 		this.motion = Math.max(scale, 0);

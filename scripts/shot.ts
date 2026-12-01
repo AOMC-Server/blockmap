@@ -38,6 +38,7 @@ Steps, run in the order given, after the page has settled:
   --press <key>             press a key (e.g. Escape)
   --fill <selector=text>    type into an input
   --wait <selector>         wait until an element is visible
+  --eval <js>               run an expression in the page and print what it returns
 Each step is followed by a settle (fonts, images, no requests in flight), never a fixed sleep.
 
 PNGs: .shots/<name>-<width>[-<role>].png. Open them with the read tool and LOOK at them.
@@ -67,6 +68,7 @@ const {
 		press: { type: "string", multiple: true },
 		fill: { type: "string", multiple: true },
 		wait: { type: "string", multiple: true },
+		eval: { type: "string", multiple: true },
 		help: { type: "boolean", short: "h" },
 	},
 });
@@ -88,6 +90,7 @@ const STEP_KINDS = new Set([
 	"press",
 	"fill",
 	"wait",
+	"eval",
 ]);
 const steps: Step[] = tokens.flatMap((t) =>
 	t.kind === "option" && STEP_KINDS.has(t.name) && t.value !== undefined
@@ -139,7 +142,7 @@ const firstLine = (e: unknown) =>
 const clip = (t: string, n = 300) =>
 	t.length > n ? `${t.slice(0, n - 3)}...` : t;
 
-async function runStep(page: Page, step: Step) {
+async function runStep(page: Page, step: Step, printed: string[]) {
 	const timeout = 5000;
 	switch (step.kind) {
 		case "click":
@@ -176,6 +179,11 @@ async function runStep(page: Page, step: Step) {
 		}
 		case "wait":
 			await page.waitForSelector(step.arg, { state: "visible", timeout });
+			break;
+		case "eval":
+			printed.push(
+				JSON.stringify(await page.evaluate(step.arg)) ?? "undefined",
+			);
 			break;
 	}
 	await settle(page);
@@ -244,6 +252,7 @@ async function shoot(
 	const page = await context.newPage();
 	const issues = trackIssues(page);
 	const problems: string[] = [];
+	const printed: string[] = [];
 	let status = 0;
 	let title = "";
 	const started = Date.now();
@@ -251,7 +260,7 @@ async function shoot(
 		const res = await page.goto(url, { waitUntil: "load", timeout: 15_000 });
 		status = res?.status() ?? 0;
 		await settle(page);
-		for (const step of steps) await runStep(page, step);
+		for (const step of steps) await runStep(page, step, printed);
 		title = await page.title();
 		await page.screenshot({
 			path: file,
@@ -270,6 +279,7 @@ async function shoot(
 	return {
 		text: [
 			`${problems.length ? "✗" : "✓"} ${route} @${width}px${role ? ` as ${role}` : ""}  ${status || "-"}  ${JSON.stringify(title)}  ${ms} ms`,
+			...printed.map((p) => `    = ${clip(p)}`),
 			...problems.map((p) => `    ✗ ${clip(p)}`),
 		].join("\n"),
 		file: existsSync(file) ? file : undefined,

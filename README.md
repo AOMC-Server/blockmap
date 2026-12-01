@@ -77,6 +77,8 @@ The repository is bind-mounted, so the API restarts and the web app hot-reloads 
 
 Coming from Node: `npm install` is `bun install`, `npm run x` is `bun run x`, `npx tool` is `bunx tool`, and `npm test` is `bun run test`.
 
+Screens that sit over the map (the wiki, players, statistics, settings, management, privacy) open inside the same page: the map stays alive underneath, with its decoded tiles and its state, and "← Map" (or the back button) shows it again at once. Other addresses (the file library, invitations, downloads) are normal page loads. The routing is in `web/src/router.ts`.
+
 The interface is built on [`@aomc-server/block-ui`](https://github.com/AOMC-Server/block-ui), the components, helpers and stylesheet shared with blocklogs; `web/src/styles.css` only has what is specific to the map. The library is a git submodule in `block-ui/` and a workspace package, so edits there show up right away. To change it, `git switch main` inside `block-ui/`, commit and push there, then commit the new submodule commit here; `git submodule update --remote block-ui` pulls in library changes made elsewhere. `bun run test` leaves the library's own tests out (run them with `cd block-ui && bun test`). Vite runs with `--configLoader runner` because `web/vite.config.ts` imports the library's TypeScript (its prepaint script), and the root `bunfig.toml` makes Bun compile the library's TSX with Preact in tests.
 
 ## Configuration

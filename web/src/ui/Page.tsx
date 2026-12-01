@@ -8,12 +8,15 @@ import { currentMap } from "../state";
 
 /** Loads what a standalone page needs on mount; `retry` tries again after a failure. */
 export function usePageLoad() {
+	// With the map already loaded (this page opened over it), the page shows at once while the
+	// details are fetched again in the background.
 	const [status, setStatus] = useState<"loading" | "ready" | "failed">(
-		"loading",
+		currentMap.peek() ? "ready" : "loading",
 	);
 	const load = () => {
-		setStatus("loading");
-		void loadPageData().then((ok) => setStatus(ok ? "ready" : "failed"));
+		const had = currentMap.peek() !== null;
+		if (!had) setStatus("loading");
+		void loadPageData().then((ok) => setStatus(ok || had ? "ready" : "failed"));
 	};
 	useEffect(load, []);
 	return { status, retry: load };

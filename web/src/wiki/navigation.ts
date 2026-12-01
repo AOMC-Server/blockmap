@@ -1,14 +1,13 @@
+import { navigate as route } from "../router";
+
 export type Navigate = (url: string) => void;
 
-/**
- * Until the app routes between pages without a reload (each page is still its own document, and
- * only the files library follows `popstate` itself), following an internal link loads the page.
- */
-let navigator: Navigate = (url) => location.assign(url);
+/** Following an internal link: the app's router shows the screens it has and loads any other page. */
+let navigator: Navigate = (url) => route(url);
 
-/** Replaces how internal links are followed in-app, e.g. with a router that pushes history and swaps the page. */
+/** Replaces how internal links are followed, for tests. */
 export function setNavigator(fn: Navigate | null) {
-	navigator = fn ?? ((url) => location.assign(url));
+	navigator = fn ?? ((url) => route(url));
 }
 
 export function navigate(url: string) {

@@ -492,6 +492,11 @@ img.banner,
 	inset: 0;
 }
 
+/* Another screen is over the map: it stays where it is, with its tiles, but is not seen or reached. */
+.app.away {
+	visibility: hidden;
+}
+
 .map-host {
 	position: absolute;
 	inset: 0;

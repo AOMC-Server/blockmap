@@ -3,6 +3,7 @@ import { useAsync, useDebounced } from "@aomc-server/block-ui/hooks";
 import { useState } from "preact/hooks";
 import { api, attempt } from "../api";
 import { playerPageUrl } from "../players";
+import { navigate } from "../router";
 import { canEditMap, user } from "../state";
 import { NewPlayerDialog } from "./NewPlayerDialog";
 import { LoadFailed, Page, usePageLoad } from "./Page";
@@ -150,7 +151,7 @@ export function PlayersPage() {
 											onClick={(e) => {
 												// The name is a link of its own (new tabs, keyboard).
 												if (!(e.target as Element).closest("a"))
-													location.href = playerPageUrl(p);
+													navigate(playerPageUrl(p));
 											}}
 										>
 											<td>

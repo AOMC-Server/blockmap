@@ -11,9 +11,10 @@ import {
 } from "@aomc-server/block-ui/theme";
 import { effect } from "@preact/signals";
 import { render } from "preact";
-import { playerKeyFromPath } from "./players";
+import { mapView, moveToMapUrl } from "./controller";
+import { mapHooks, type Screen, screenOf, startRouter, where } from "./router";
 import { settings } from "./settings";
-import { currentDimensionTheme, currentMap, dimSlug } from "./state";
+import { currentDimensionTheme, currentMap, dimSlug, mapAway } from "./state";
 import { savePalette } from "./theme";
 import { App } from "./ui/App";
 import { FilesPage } from "./ui/FilesPage";
@@ -31,22 +32,28 @@ initToggleDrag();
 installFontScale();
 
 const inviteToken = inviteTokenFromPath(location.pathname);
-const path = location.pathname.replace(/\/+$/, "");
-const playerKey = playerKeyFromPath(path);
-const onFiles = path === "/files" || path.startsWith("/files/");
-const onWiki = path === "/wiki" || path.startsWith("/wiki/");
-const onMap =
-	!inviteToken &&
-	!onFiles &&
-	!onWiki &&
-	path !== "/settings" &&
-	path !== "/manage" &&
-	path !== "/stats" &&
-	path !== "/players" &&
-	!playerKey &&
-	path !== "/privacy";
+const onFiles = (pathname: string) => {
+	const path = pathname.replace(/\/+$/, "");
+	return path === "/files" || path.startsWith("/files/");
+};
+
+/** What the address shows. An address that is nothing else shows the map, as it always has. */
+const screenNow = (): Screen | "invite" | "files" => {
+	const pathname = where.value.pathname;
+	if (inviteToken) return "invite";
+	if (onFiles(pathname)) return "files";
+	return screenOf(pathname) ?? "map";
+};
+
+/** The map starts when it is first shown, and from then on stays: other screens open over it. */
+let mapStarted = false;
 
 effect(() => {
+	mapAway.value = screenNow() !== "map";
+});
+
+effect(() => {
+	const onMap = screenNow() === "map";
 	const s = settings.value;
 	const dim = onMap ? dimSlug.value : null;
 	// Only the map follows a dimension; the other pages use the overworld colours.
@@ -61,40 +68,59 @@ effect(() => {
 });
 
 // Same titles as the server's (html.ts): the map page is "Name: Dimension", other pages the name.
-// Follows a rename by an owner and the dimension being viewed.
+// Follows a rename by an owner and the dimension being viewed. The wiki sets its own titles.
 effect(() => {
+	const screen = screenNow();
 	const detail = currentMap.value;
 	const name = detail?.map.name.trim();
-	if (!detail || !name) return;
-	const dim = onMap
-		? detail.dimensions.find((d) => d.slug === dimSlug.value)
-		: undefined;
+	if (!detail || !name || screen === "wiki") return;
+	const dim =
+		screen === "map"
+			? detail.dimensions.find((d) => d.slug === dimSlug.value)
+			: undefined;
 	const title = dim ? `${name}: ${dim.name}` : name;
 	if (document.title !== title) document.title = title;
 });
 
-render(
-	<>
-		{inviteToken ? (
-			<InvitePage token={inviteToken} />
-		) : path === "/settings" ? (
-			<SettingsPage />
-		) : path === "/manage" ? (
-			<ManagePage />
-		) : path === "/stats" ? (
-			<StatsPage />
-		) : path === "/players" ? (
-			<PlayersPage />
-		) : path === "/privacy" ? (
-			<PrivacyPage />
-		) : onFiles ? (
-			<FilesPage />
-		) : onWiki || playerKey ? (
-			<WikiApp />
-		) : (
-			<App />
-		)}
-		<Toasts />
-	</>,
-	document.getElementById("app") as HTMLElement,
-);
+mapHooks.alive = () => mapView.value !== null;
+mapHooks.move = moveToMapUrl;
+startRouter();
+
+/** The screen over the map, or nothing when the map is what is shown. */
+function Over(props: { screen: Screen | "invite" | "files" }) {
+	switch (props.screen) {
+		case "invite":
+			return inviteToken ? <InvitePage token={inviteToken} /> : null;
+		case "settings":
+			return <SettingsPage />;
+		case "manage":
+			return <ManagePage />;
+		case "stats":
+			return <StatsPage />;
+		case "players":
+			return <PlayersPage />;
+		case "privacy":
+			return <PrivacyPage />;
+		case "files":
+			return <FilesPage />;
+		case "wiki":
+			return <WikiApp />;
+		case "map":
+			return null;
+	}
+}
+
+function Root() {
+	const screen = screenNow();
+	if (screen === "map") mapStarted = true;
+	// The wiki is one screen whatever page of it is shown, so moving within it keeps its state.
+	return (
+		<>
+			{mapStarted && <App />}
+			{screen !== "map" && <Over key={screen} screen={screen} />}
+			<Toasts />
+		</>
+	);
+}
+
+render(<Root />, document.getElementById("app") as HTMLElement);

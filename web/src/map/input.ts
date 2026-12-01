@@ -488,6 +488,7 @@ export class Input {
 	};
 
 	private key = (e: KeyboardEvent) => {
+		if (this.map.away) return;
 		if (e.ctrlKey || e.metaKey || e.altKey) return;
 		if (isUiKeyTarget(e.target)) return;
 		const view = this.map.getView();

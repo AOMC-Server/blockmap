@@ -23,6 +23,7 @@ import {
 	type PlayerFeatureRole,
 	playerPageUrl,
 } from "../players";
+import { navigate } from "../router";
 import { currentMap, isModerator, readOnly } from "../state";
 import { Banner } from "../ui/icons";
 import { PlayerHead, PlayerName, playerLabel } from "../ui/PlayerHead";
@@ -337,7 +338,7 @@ export function PlayerCard(props: {
 										param: { id: String(player.id) },
 									}),
 								() => {
-									location.href = "/players";
+									navigate("/players");
 								},
 							);
 						}}

@@ -12,6 +12,7 @@ import { MapView } from "./map/MapView";
 import type { TileLookup } from "./map/tileLayer";
 import { keepPanelsApart, openWikiPage, pageOpen } from "./pageOpen";
 import { buildRenderLayers } from "./renderLayers";
+import { rememberMapUrl } from "./router";
 import {
 	loadPosition,
 	mapOutlineScales,
@@ -34,6 +35,7 @@ import {
 	isolatedUpload,
 	layersData,
 	loadError,
+	mapAway,
 	mapEpoch,
 	noHover,
 	popup,
@@ -65,11 +67,17 @@ export const mapView = signal<MapView | null>(null);
 export async function loadUser(): Promise<boolean> {
 	try {
 		const res = await api.api.me.$get();
-		if (res.ok) user.value = (await res.json()).user;
+		if (res.ok) setIfChanged(user, (await res.json()).user);
 		return res.ok;
 	} catch {
 		return false;
 	}
+}
+
+/** Sets a signal to a value read from the server, unless it is the same: a map that is already there is not disturbed. */
+function setIfChanged<T>(target: { peek(): T; value: T }, value: T) {
+	if (JSON.stringify(target.peek()) !== JSON.stringify(value))
+		target.value = value;
 }
 
 async function fetchMap() {
@@ -84,7 +92,7 @@ async function fetchMap() {
 /** For pages without the map: loads the map details (name, dimensions, your role). */
 export async function loadMapDetail(): Promise<boolean> {
 	const detail = await fetchMap();
-	if (detail) currentMap.value = detail;
+	if (detail) setIfChanged(currentMap, detail);
 	return detail !== null;
 }
 
@@ -361,6 +369,9 @@ export async function boot(container: HTMLElement) {
 	});
 	initTools(mv);
 	mapView.value = mv;
+	effect(() => {
+		mv.away = mapAway.value;
+	});
 	if (initial.page) openWikiPage(initial.page.slug, initial.page.section);
 	effect(() =>
 		mv.setMotionScale(transitionFactor(settings.value.transitionSpeed)),
@@ -481,8 +492,11 @@ export async function boot(container: HTMLElement) {
 		};
 		clearTimeout(urlTimer);
 		urlTimer = setTimeout(() => {
-			if (!state.dim) return;
-			history.replaceState(null, "", formatUrl(state));
+			// Another screen is showing: its address is not the map's to write.
+			if (!state.dim || mapAway.peek()) return;
+			const url = formatUrl(state);
+			history.replaceState(null, "", url);
+			rememberMapUrl(url);
 			if (settings.value.rememberPosition && !state.embed) {
 				savePosition({ dim: state.dim, view: state.view });
 			}
