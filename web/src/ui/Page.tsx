@@ -1,4 +1,4 @@
-import { Page as BasePage } from "@aomc-server/block-ui";
+import { type BackLink, Page as BasePage } from "@aomc-server/block-ui";
 import { canManage } from "@blockmap/shared/roles";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -74,13 +74,18 @@ function MaintenanceNotice() {
 export function Page(props: {
 	title: string;
 	wide?: boolean;
+	/** Buttons at the end of the title bar. */
+	actions?: ComponentChildren;
+	/** The way back in the title bar: to the map unless said otherwise. */
+	back?: BackLink;
 	children: ComponentChildren;
 }) {
 	return (
 		<BasePage
 			title={props.title}
 			class={props.wide ? "page-wide" : undefined}
-			back={{ href: "/", label: "Map" }}
+			back={props.back ?? { href: "/", label: "Map" }}
+			actions={props.actions}
 			banner={<MaintenanceNotice />}
 		>
 			{props.children}

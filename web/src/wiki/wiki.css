@@ -254,3 +254,448 @@
 .wiki-markup .wiki-footnote-back {
 	text-decoration: none;
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * The wiki's pages: the title bar search, notices, the article, its properties box and contents,
+ * the lists and tags of the special pages, the editor and the history.
+ */
+
+.wiki-search {
+	flex: 0 1 200px;
+	min-width: 0;
+}
+
+.wiki-search input[type="search"] {
+	width: 100%;
+}
+
+.wiki-note,
+.wiki-notice,
+.wiki-old-revision {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 12px;
+	margin: 0 0 14px;
+	padding: 8px 12px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-left: 6px solid var(--chrome);
+	border-radius: var(--radius-sm);
+}
+
+.page-root .wiki-note p,
+.page-root .wiki-notice p,
+.page-root .wiki-old-revision p {
+	margin: 0;
+}
+
+.wiki-notice {
+	border-left-color: var(--warn);
+}
+
+.wiki-old-revision {
+	border-left-color: var(--accent);
+}
+
+.wiki-section {
+	margin: 0 0 16px;
+	padding: 10px 14px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius);
+}
+
+.page-root .wiki-section > summary {
+	cursor: pointer;
+	font-weight: bold;
+}
+
+.page-root .wiki-section > summary:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.wiki-section > :is(ul, p, .wiki-list) {
+	margin-top: 10px;
+}
+
+.wiki-deleted,
+.wiki-missing-page {
+	margin-bottom: 16px;
+}
+
+/* The properties box: picture first, then the properties, beside the text where there is room. */
+.wiki-infobox {
+	float: right;
+	width: min(300px, 42%);
+	margin: 0 0 14px 18px;
+	padding: 10px 12px;
+	font-size: 14px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius);
+}
+
+.wiki-infobox .wiki-picture {
+	margin: 0 0 10px;
+}
+
+.wiki-infobox .wiki-image {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: var(--radius-sm);
+}
+
+.wiki-infobox dl {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 4px 12px;
+	margin: 0;
+}
+
+.wiki-infobox dt {
+	font-weight: bold;
+	color: var(--muted);
+}
+
+.wiki-infobox dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.page-root .wiki-infobox dd p {
+	margin: 0;
+}
+
+@media (max-width: 640px) {
+	.wiki-infobox {
+		float: none;
+		width: auto;
+		margin: 0 0 16px;
+	}
+}
+
+.wiki-toc {
+	display: inline-block;
+	max-width: 100%;
+	margin: 0 0 16px;
+	padding: 8px 14px;
+	font-size: 14px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+	clear: both;
+}
+
+.wiki-toc-title {
+	margin: 0 0 4px;
+	font-weight: bold;
+}
+
+.page-root .wiki-toc ol {
+	margin: 0;
+	padding-left: 1.2em;
+}
+
+.wiki-toc .wiki-toc-3 {
+	margin-left: 1em;
+	list-style-type: circle;
+}
+
+.wiki-toc .wiki-toc-4,
+.wiki-toc .wiki-toc-5,
+.wiki-toc .wiki-toc-6 {
+	margin-left: 2em;
+}
+
+.wiki-footer {
+	clear: both;
+	margin-top: 28px;
+	padding-top: 12px;
+	font-size: 14px;
+	border-top: 2px solid var(--s2);
+}
+
+.page-root .page-root .wiki-footer p {
+	margin: 0 0 6px;
+}
+
+.wiki-licence {
+	font-size: 13px;
+}
+
+.wiki-body {
+	clear: none;
+}
+
+.wiki-body::after {
+	content: "";
+	display: block;
+	clear: both;
+}
+
+/* Lists: pages, recent changes, missing pages, search results. */
+.wiki-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.page-root .wiki-list li {
+	padding: 8px 0;
+	border-bottom: 1px solid var(--s2);
+}
+
+.wiki-list li:last-child {
+	border-bottom: 0;
+}
+
+.wiki-list-title {
+	font-weight: bold;
+}
+
+.wiki-list-summary {
+	margin-top: 2px;
+	font-size: 14px;
+	color: var(--muted);
+}
+
+.page-root .page-root .wiki-list-summary p {
+	display: inline;
+}
+
+.wiki-more {
+	margin: 12px 0 0;
+}
+
+.wiki-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.wiki-tag {
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	padding: 2px 10px;
+	border: var(--bw) solid var(--line);
+	border-radius: 999px;
+	background: var(--s2);
+}
+
+.wiki-delta {
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+}
+
+.wiki-delta.up {
+	color: var(--ok);
+}
+
+.wiki-delta.down {
+	color: var(--err);
+}
+
+.wiki-rev-title {
+	font-size: 12px;
+}
+
+/* The editor: the source and the preview side by side, one above the other when narrow. */
+.wiki-editor-panes {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+	margin: 0 0 16px;
+}
+
+@media (max-width: 760px) {
+	.wiki-editor-panes {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.wiki-pane {
+	min-width: 0;
+}
+
+.wiki-source-text {
+	min-height: 360px;
+	font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	font-size: 14px;
+	line-height: 1.5;
+	tab-size: 4;
+}
+
+.wiki-preview {
+	min-height: 360px;
+	padding: 10px 14px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius);
+	overflow-wrap: anywhere;
+}
+
+.wiki-pane-title {
+	margin: 0 0 8px;
+	font-size: 16px;
+}
+
+.wiki-suggest {
+	margin: 4px 0 0;
+	padding: 4px;
+	max-height: 240px;
+	overflow-y: auto;
+	list-style: none;
+	font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	font-size: 14px;
+	background: var(--well);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+}
+
+.page-root .wiki-suggest > [role="option"] {
+	padding: 4px 8px;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.wiki-suggest > [role="option"][aria-selected="true"] {
+	color: var(--on-accent);
+	background: var(--accent);
+}
+
+.wiki-missing-list {
+	margin: 0 0 12px;
+	padding: 6px 10px;
+	font-size: 14px;
+	border-left: 4px solid var(--err);
+}
+
+.page-root .page-root .wiki-missing-list p {
+	margin: 0;
+}
+
+.wiki-missing-list ul {
+	margin: 4px 0 0;
+	padding-left: 1.2em;
+}
+
+.wiki-conflict {
+	margin: 0 0 14px;
+	padding: 12px 14px;
+	background: var(--s1);
+	border: var(--bw) solid var(--warn);
+	border-radius: var(--radius);
+}
+
+.wiki-conflict > .group,
+.wiki-conflict > .wiki-diff {
+	margin-top: 10px;
+}
+
+.wiki-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 0 0 8px;
+}
+
+/* Diffs: removed lines red, added lines green, the changed words marked within them. */
+.page-root .wiki-diff {
+	margin: 0;
+	font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	font-size: 13px;
+	background: var(--well);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+	overflow-x: auto;
+}
+
+.wiki-diff-block {
+	display: flex;
+	gap: 6px;
+	padding: 1px 8px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.wiki-diff-sign {
+	flex: none;
+	width: 1em;
+	color: var(--muted);
+	user-select: none;
+}
+
+.wiki-diff-block.wiki-diff-remove {
+	background: color-mix(in srgb, var(--err) 14%, transparent);
+}
+
+.wiki-diff-block.wiki-diff-add {
+	background: color-mix(in srgb, var(--ok) 16%, transparent);
+}
+
+.wiki-diff-block.wiki-diff-same {
+	color: var(--muted);
+}
+
+.wiki-diff mark.wiki-diff-remove {
+	color: inherit;
+	background: color-mix(in srgb, var(--err) 42%, transparent);
+	border-radius: 2px;
+}
+
+.wiki-diff mark.wiki-diff-add {
+	color: inherit;
+	background: color-mix(in srgb, var(--ok) 48%, transparent);
+	border-radius: 2px;
+}
+
+.wiki-diff-gap {
+	display: block;
+	width: 100%;
+	padding: 2px 8px;
+	font: inherit;
+	font-size: 13px;
+	text-align: left;
+	color: var(--link);
+	background: var(--s1);
+	border: 0;
+	cursor: pointer;
+}
+
+.wiki-diff-gap:hover {
+	text-decoration: underline;
+}
+
+.wiki-diff-gap:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.wiki-compare {
+	margin-bottom: 16px;
+}
+
+.wiki-compare-revs {
+	margin: 0 0 10px;
+	padding: 0;
+	list-style: none;
+	font-size: 14px;
+}
+
+.wiki-history td.num {
+	text-align: right;
+}
+
+.wiki-history td.actions {
+	white-space: nowrap;
+}

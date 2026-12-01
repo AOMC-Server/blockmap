@@ -36,6 +36,11 @@ export function getDirective(name: string): DirectiveDefinition | undefined {
 	return registry.get(key(name))?.def;
 }
 
+/** Every registered directive, for completing names in the editor. */
+export function directiveDefinitions(): DirectiveDefinition[] {
+	return [...registry.values()].map((e) => e.def);
+}
+
 /** The component that renders a directive, one per definition so hooks keep their state. */
 export function directiveComponent(
 	name: string,

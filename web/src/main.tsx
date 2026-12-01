@@ -23,6 +23,7 @@ import { PlayersPage } from "./ui/PlayersPage";
 import { PrivacyPage } from "./ui/PrivacyPage";
 import { SettingsPage } from "./ui/SettingsPage";
 import { StatsPage } from "./ui/StatsPage";
+import { WikiApp } from "./wiki/WikiApp";
 import "./styles.css";
 
 initToggleDrag();
@@ -33,9 +34,11 @@ const inviteToken = inviteTokenFromPath(location.pathname);
 const path = location.pathname.replace(/\/+$/, "");
 const playerKey = playerKeyFromPath(path);
 const onFiles = path === "/files" || path.startsWith("/files/");
+const onWiki = path === "/wiki" || path.startsWith("/wiki/");
 const onMap =
 	!inviteToken &&
 	!onFiles &&
+	!onWiki &&
 	path !== "/settings" &&
 	path !== "/manage" &&
 	path !== "/stats" &&
@@ -88,6 +91,8 @@ render(
 			<PrivacyPage />
 		) : onFiles ? (
 			<FilesPage />
+		) : onWiki ? (
+			<WikiApp />
 		) : (
 			<App />
 		)}
