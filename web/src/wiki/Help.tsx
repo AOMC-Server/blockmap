@@ -42,6 +42,10 @@ const FORMATTING: { source: string; note?: string }[] = [
 		note: "A link to a page, with other words.",
 	},
 	{
+		source: "[[Player:Steve_01]]",
+		note: "A link to a player's page; it shows their name. Every player has one, even before anyone writes it.",
+	},
+	{
 		source: "[[Spawn Plaza#Overview]]",
 		note: "A link to a heading of a page.",
 	},

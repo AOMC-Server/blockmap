@@ -430,3 +430,20 @@ describe("pictures", () => {
 		expect(sectionSummary(body, "later")).toBe("It fell.");
 	});
 });
+
+describe("links to players", () => {
+	test("[[Player:Name]] reads as the name, underscores kept", () => {
+		const tree = parseBody(
+			"Ask [[Player:Steve_01]] or [[Player:Alex|her]].",
+		).tree;
+		const links = find(tree, "wikiLink") as unknown as {
+			slug: string;
+			children: { value: string }[];
+		}[];
+		expect(links.map((l) => l.slug)).toEqual([
+			"Player:Steve_01",
+			"Player:Alex",
+		]);
+		expect(links.map((l) => l.children[0]?.value)).toEqual(["Steve_01", "her"]);
+	});
+});

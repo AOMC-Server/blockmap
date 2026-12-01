@@ -187,12 +187,17 @@ function toWikiLink(inner: string): WikiLink | null {
 	if (title === "" && sectionText === "") return null;
 	if (title.length > MAX_TITLE || /\p{Cc}/u.test(title)) return null;
 	const section = sectionText ? new GithubSlugger().slug(sectionText) : null;
+	// A player's page reads as their name: [[Player:Steve_01]] shows "Steve_01".
+	const player = /^player:\s*(.+)$/i.exec(
+		target.slice(0, hash < 0 ? undefined : hash).trim(),
+	);
+	const shown = player ? (player[1] ?? "").trim() : title;
 	const fallback =
 		title === ""
 			? sectionText
 			: sectionText
-				? `${title} § ${sectionText}`
-				: title;
+				? `${shown} § ${sectionText}`
+				: shown;
 	return {
 		type: "wikiLink",
 		slug: title === "" ? "" : slugOf(title),

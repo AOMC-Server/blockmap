@@ -288,14 +288,36 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		}
 		const q = trigger.query.trim();
 		let stale = false;
+		// "Player:" (or part of it) asks for players only; otherwise pages first, then players.
+		const playerQuery = /^p(?:l(?:a(?:y(?:e(?:r(?::(.*))?)?)?)?)?)?$/i.exec(q);
+		const name = playerQuery?.[1] ?? q;
 		const timer = setTimeout(() => {
-			void attempt(() =>
-				api.api.wiki.pages.$get({ query: { q, limit: "8" } }),
-			).then((res) => {
-				if (!stale && res.ok)
-					setChoices(
-						res.body.pages.map((p) => ({ kind: "link", title: p.title })),
-					);
+			void Promise.all([
+				playerQuery?.[1] !== undefined
+					? null
+					: attempt(() =>
+							api.api.wiki.pages.$get({ query: { q, limit: "6" } }),
+						),
+				name.trim() === "" && playerQuery?.[1] === undefined
+					? null
+					: attempt(() =>
+							api.api.players.$get({ query: { q: name.trim(), limit: "5" } }),
+						),
+			]).then(([pages, players]) => {
+				if (stale) return;
+				const titles = [
+					...(pages?.ok
+						? pages.body.pages
+								.filter((p) => !isPlayerTitle(p.title))
+								.map((p) => p.title)
+						: []),
+					...(players?.ok
+						? players.body.players.map((p) => `${PLAYER_PREFIX}${p.name}`)
+						: []),
+				];
+				setChoices(
+					titles.slice(0, 8).map((title) => ({ kind: "link", title })),
+				);
 			});
 		}, 200);
 		return () => {

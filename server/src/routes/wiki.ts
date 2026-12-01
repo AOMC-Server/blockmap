@@ -679,6 +679,22 @@ export const wikiRoutes = new Hono<AppEnv>()
 					.all())
 					redirects.set(r.key, { slug: r.slug, deleted: r.deleted });
 			}
+			// Every player has a page (Player:<name>), whether or not anyone has written it.
+			const playerNames = keys
+				.filter((k) => k.startsWith("player:"))
+				.map((k) => k.slice("player:".length));
+			const players = new Set(
+				playerNames.length === 0
+					? []
+					: db
+							.all<{ name: string }>(
+								sql`SELECT lower(name) AS name FROM players WHERE lower(name) IN (${sql.join(
+									playerNames.map((n) => sql`${n}`),
+									sql`, `,
+								)})`,
+							)
+							.map((r) => `player:${r.name}`),
+			);
 			const pages = keyed.map(({ slug, key }): WikiResolved => {
 				if (live.has(key)) return { slug, exists: true };
 				const redirect = redirects.get(key);
@@ -686,6 +702,7 @@ export const wikiRoutes = new Hono<AppEnv>()
 					return redirect.deleted
 						? { slug, exists: false, target: redirect.slug, deleted: true }
 						: { slug, exists: true, target: redirect.slug };
+				if (players.has(key)) return { slug, exists: true };
 				if (deleted.has(key)) return { slug, exists: false, deleted: true };
 				return { slug, exists: false };
 			});
@@ -772,6 +789,7 @@ export const wikiRoutes = new Hono<AppEnv>()
 				FROM page_links
 				WHERE to_slug_key NOT IN (SELECT slug_key FROM page_current WHERE deleted = 0)
 					AND to_slug_key NOT IN (SELECT slug_key FROM page_redirects)
+					AND to_slug_key NOT IN (SELECT 'player:' || lower(name) FROM players)
 				GROUP BY to_slug_key
 				ORDER BY count DESC, to_slug_key
 				LIMIT ${limit + 1} OFFSET ${offset}`);

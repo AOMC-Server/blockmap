@@ -148,3 +148,26 @@ describe("nicknames", () => {
 		expect(anon.status).toBe(401);
 	});
 });
+
+describe("links to players", () => {
+	test("Player:<name> of a known player exists even with no text, and is not wanted", async () => {
+		const t = await bootTiles();
+		addPlayer(t, "Steve_01", UUID_A);
+		await call(t, t.editor, "POST", "/api/wiki/pages", {
+			title: "Notes",
+			body: "Ask [[Player:Steve_01]] or [[Player:Nobody]].",
+		});
+		const res = await call(t, null, "POST", "/api/wiki/resolve", {
+			slugs: ["Player:Steve_01", "Player:steve_01", "Player:Nobody"],
+		});
+		expect(res.body.pages.map((p: { exists: boolean }) => p.exists)).toEqual([
+			true,
+			true,
+			false,
+		]);
+		const missing = await call(t, null, "GET", "/api/wiki/missing");
+		expect(missing.body.missing.map((m: { slug: string }) => m.slug)).toEqual([
+			"Player:Nobody",
+		]);
+	});
+});
