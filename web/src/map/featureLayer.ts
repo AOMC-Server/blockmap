@@ -36,13 +36,6 @@ import {
 	type Pt,
 	pointInPolygon,
 } from "./geometry";
-import {
-	type BadgeTone,
-	markerPoint,
-	PAGE_BADGE,
-	PAGE_BADGE_H,
-	PAGE_BADGE_W,
-} from "./pageMarkers";
 import { smoothShape } from "./smooth";
 import { viewportBlocks } from "./viewport";
 
@@ -55,7 +48,7 @@ type RenderFeature = {
 	color: Dye | null;
 	/** How a line or an area is drawn; null or missing: the defaults. */
 	style?: FeatureStyle | null;
-	/** The wiki page the feature links to: it gets a page marker, unless the page was deleted. */
+	/** The wiki page the feature links to. */
 	page?: { id: number; deleted?: boolean } | null;
 	/** pin: [x, z]; line / polygon: [[x, z], ...]; a line can also be [[[x, z], ...], ...] */
 	geometry: unknown;
@@ -100,19 +93,6 @@ export const MIN_CLUSTER_LEVEL = -2;
 const MAX_CLUSTER_LEVEL = 24;
 /** Side of a tile of the patterns that fill areas, in css pixels. */
 const PATTERN_SIZE = 8;
-/**
- * The page badge (see `PAGE_BADGE`): a dark edge, white paper and dark text lines, so that it
- * shows on light and dark terrain alike.
- */
-const BADGE_COLOR: Record<BadgeTone, string> = {
-	edge: "#1d160c",
-	paper: "#fffdf6",
-	ink: "#4f3f24",
-};
-const BADGE_TONES: readonly BadgeTone[] = ["edge", "paper", "ink"];
-/** A pin's badge sits on the top-right corner of its icon: its left edge this far right of the pin, and its top at the icon's top. */
-const PIN_BADGE_DX = 6;
-const PIN_BADGE_DY = -ICON_H + 1;
 /** The glow around a feature that the open wiki page links to. */
 const HIGHLIGHT_GLOW = "rgba(255, 232, 102, 0.65)";
 const HIGHLIGHT_FILL = "rgba(255, 232, 102, 0.35)";
@@ -127,8 +107,6 @@ type Prepared = {
 	runs: DashRun[];
 	/** Dashed or patterned: these keep their size on screen when zooming, so they are never cached. */
 	special: boolean;
-	/** Where a line's or area's page marker is drawn; null for pins (their marker is on the icon) and features without a live page. */
-	mark: Pt | null;
 };
 type DrawnPin = { x: number; y: number; item: Prepared };
 type PinNode = ClusterNode<Prepared, Rgb>;
@@ -140,10 +118,6 @@ type DrawnCluster = {
 	bounds: Bounds;
 	color: Rgb;
 };
-
-/** The page a feature's marker stands for: its link, unless the page has been deleted. */
-const markedPage = (feature: RenderFeature) =>
-	feature.page && !feature.page.deleted ? feature.page : null;
 
 function prepare(feature: RenderFeature, layer: RenderLayer): Prepared {
 	const paths = pathsOf(feature);
@@ -169,10 +143,6 @@ function prepare(feature: RenderFeature, layer: RenderLayer): Prepared {
 		points,
 		bounds: smooth ? smooth.bounds : boundsOf(points),
 		runs: feature.type === "pin" ? [] : dashRuns(feature.type, paths, smooth),
-		mark:
-			markedPage(feature) && feature.type !== "pin"
-				? markerPoint(feature.type, paths)
-				: null,
 	};
 }
 
@@ -224,8 +194,6 @@ export class FeatureLayer {
 	} | null = null;
 	hoveredId: number | null = null;
 	selectedId: number | null = null;
-	/** Whether features that link to a wiki page carry a page marker. */
-	private showMarkers = DEFAULT_SETTINGS.showPageMarkers;
 	/** The features the open wiki page links to, drawn with a glow. */
 	private highlighted: ReadonlySet<number> = new Set();
 
@@ -281,13 +249,6 @@ export class FeatureLayer {
 		if (enabled === this.cacheEnabled) return;
 		this.cacheEnabled = enabled;
 		this.shapeCache = null;
-		this.onChange();
-	}
-
-	/** Shows or hides the page markers. Drawing only: what can be clicked does not change. */
-	setPageMarkers(show: boolean) {
-		if (show === this.showMarkers) return;
-		this.showMarkers = show;
 		this.onChange();
 	}
 
@@ -427,7 +388,6 @@ export class FeatureLayer {
 		ctx.lineJoin = "round";
 		ctx.lineCap = "round";
 		this.drawShapesCached(ctx, view, size);
-		if (this.showMarkers) this.drawShapeMarkers(ctx, project, size);
 		// Clusters are fixed per integer level. Around each switch between two levels they are
 		// crossfaded, so that zooming (which is smooth) never makes pins pop.
 		const p = view.zoom - SWITCH_OFFSET;
@@ -855,33 +815,7 @@ export class FeatureLayer {
 			ctx.fillStyle = DYE_HEX[this.colorOf(item)];
 			ctx.fill();
 		}
-		if (this.showMarkers && markedPage(item.feature))
-			drawPageMarker(ctx, x + PIN_BADGE_DX, y + PIN_BADGE_DY);
 		if (hittable) this.drawnPins.push({ x, y, item });
-	}
-
-	/** The page markers of lines and areas in view. A pin's is on its icon, see `drawPin`. */
-	private drawShapeMarkers(
-		ctx: CanvasRenderingContext2D,
-		project: (x: number, z: number) => { x: number; y: number },
-		size: Size,
-	) {
-		for (const p of this.shown) {
-			if (!p.mark) continue;
-			const s = project(p.mark[0], p.mark[1]);
-			if (
-				s.x < -PAGE_BADGE_W ||
-				s.y < -PAGE_BADGE_H ||
-				s.x > size.width + PAGE_BADGE_W ||
-				s.y > size.height + PAGE_BADGE_H
-			)
-				continue;
-			drawPageMarker(
-				ctx,
-				s.x - (PAGE_BADGE_W - 1) / 2,
-				s.y - (PAGE_BADGE_H - 1) / 2,
-			);
-		}
 	}
 
 	private drawCluster(
@@ -988,20 +922,6 @@ export class FeatureLayer {
 				inside = p;
 		}
 		return inside ? hit(inside) : null;
-	}
-}
-
-/**
- * The page badge with its top-left corner at (x, y), in css pixels. Whole pixels, so that its
- * edges stay sharp; it is drawn in the same place whatever the zoom.
- */
-function drawPageMarker(ctx: CanvasRenderingContext2D, x: number, y: number) {
-	const left = Math.round(x);
-	const top = Math.round(y);
-	for (const tone of BADGE_TONES) {
-		ctx.fillStyle = BADGE_COLOR[tone];
-		for (const r of PAGE_BADGE[tone])
-			ctx.fillRect(left + r.x, top + r.y, r.w, r.h);
 	}
 }
 

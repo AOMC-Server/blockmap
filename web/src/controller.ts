@@ -366,7 +366,6 @@ export async function boot(container: HTMLElement) {
 		mv.setMotionScale(transitionFactor(settings.value.transitionSpeed)),
 	);
 	effect(() => mv.setPinClusterDistance(settings.value.pinClusterDistance));
-	effect(() => mv.setPageMarkers(settings.value.showPageMarkers));
 	effect(() => mv.setBlockHighlight(settings.value.highlightBlock));
 	effect(() => mv.setHoverLook(settings.value.hoverLook));
 	effect(() =>
