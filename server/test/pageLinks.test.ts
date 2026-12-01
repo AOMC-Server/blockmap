@@ -108,6 +108,7 @@ describe("feature page links", () => {
 			title: "Iron farm",
 			section: null,
 			summary: "An iron farm for the village.",
+			deleted: false,
 		});
 		expect((await listedFeature(t, null, f.id)).page).toEqual(
 			res.body.feature.page,
@@ -217,7 +218,7 @@ describe("feature page links", () => {
 		);
 	});
 
-	test("a deleted page shows as no link, and the link returns when it is restored", async () => {
+	test("a deleted page stays linked, marked deleted with no summary, and the summary returns when it is restored", async () => {
 		const t = await boot();
 		const page = await makePage(t, "Iron farm");
 		const layer = await makeLayer(t, t.editor, "Bases");
@@ -225,7 +226,14 @@ describe("feature page links", () => {
 		await linkTo(t, t.editor, f.id, { slug: "Iron farm" });
 
 		await call(t, t.editor, "DELETE", "/api/wiki/pages/Iron_farm", {});
-		expect((await listedFeature(t, null, f.id)).page).toBeNull();
+		expect((await listedFeature(t, null, f.id)).page).toEqual({
+			id: page.id,
+			slug: "Iron_farm",
+			title: "Iron farm",
+			section: null,
+			summary: "",
+			deleted: true,
+		});
 
 		const back = await call(
 			t,
@@ -238,6 +246,8 @@ describe("feature page links", () => {
 		expect((await listedFeature(t, null, f.id)).page).toMatchObject({
 			id: page.id,
 			slug: "Iron_farm",
+			summary: "An iron farm for the village.",
+			deleted: false,
 		});
 	});
 

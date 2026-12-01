@@ -30,7 +30,10 @@ export const pageLinkSchema = z.object({
 });
 export type PageLinkInput = z.infer<typeof pageLinkSchema>;
 
-/** A wiki page as a feature, layer or player shows its link to it. */
+/**
+ * A wiki page as a feature, layer or player shows its link to it. A deleted page still has its link
+ * (so the map can say so): its title and slug are those it had, with no section and no summary.
+ */
 export type PageLinkView = {
 	id: number;
 	/** The page's current slug. */
@@ -40,4 +43,5 @@ export type PageLinkView = {
 	section: string | null;
 	/** Markdown source: the first paragraph of the section, or of the page. */
 	summary: string;
+	deleted: boolean;
 };

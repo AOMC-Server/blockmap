@@ -128,6 +128,12 @@ function centerOf(type: string, geometry: unknown): Point {
 	];
 }
 
+/** Finds a player by id, or by UUID (with or without dashes). */
+const playerKey = (key: string) =>
+	isUuid(key)
+		? eq(players.uuid, normalizeUuid(key))
+		: eq(players.id, parseId(key));
+
 const lookupError = (err: unknown) => {
 	if (err instanceof MojangUnavailable)
 		return { error: "Mojang could not be reached, try again" } as const;
@@ -345,7 +351,6 @@ export function playerRoutes(mojang: Mojang) {
 			}),
 			(c) => {
 				const { db, user, role } = c.var;
-				const key = c.req.param("id");
 				const row = db
 					.select({
 						id: players.id,
@@ -357,11 +362,7 @@ export function playerRoutes(mojang: Mojang) {
 						pageSection: players.pageSection,
 					})
 					.from(players)
-					.where(
-						isUuid(key)
-							? eq(players.uuid, normalizeUuid(key))
-							: eq(players.id, parseId(key)),
-					)
+					.where(playerKey(c.req.param("id")))
 					.get();
 				if (!row) return c.json({ error: "not found" }, 404);
 
@@ -529,8 +530,8 @@ export function playerRoutes(mojang: Mojang) {
 				tag: "Players",
 				summary: "Update a player",
 				description:
-					"Anyone who may edit. Links the player to a wiki page (`page`: its title or slug, and optionally a section of it); `null` removes the link. Answers the player with its `page`. 400 if there is no such live page, 404 if there is no such player.",
-				params: { id: "Player id" },
+					"Anyone who may edit. Links the player to a wiki page (`page`: its title or slug, and optionally a section of it); `null` removes the link. Answers the player with its `page`. 400 if there is no such live page, 404 if there is no such player. The player is named by id or UUID, as `GET /api/players/{id}` takes it.",
+				params: { id: "Player id or UUID" },
 				fails: [400, 403, 404, 429],
 				login: true,
 			}),
@@ -542,7 +543,7 @@ export function playerRoutes(mojang: Mojang) {
 				const row = db
 					.select({ id: players.id })
 					.from(players)
-					.where(eq(players.id, parseId(c.req.param("id"))))
+					.where(playerKey(c.req.param("id")))
 					.get();
 				if (!row) return c.json({ error: "not found" }, 404);
 				const link = storedLinkOf(db, c.req.valid("json").page);

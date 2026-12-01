@@ -330,6 +330,14 @@ describe("page", () => {
 		expect(matches('page:"Iron farm"', linked("Iron_farm"))).toBe(true);
 	});
 
+	test("a link to a deleted page is not a link to a page", () => {
+		const gone = pin({ page: { slug: "Iron_farm", deleted: true } });
+		expect(matches("has:page", gone)).toBe(false);
+		expect(matches("-has:page", gone)).toBe(true);
+		expect(matches("page:Iron_farm", gone)).toBe(false);
+		expect(matches("-page:Iron_farm", gone)).toBe(true);
+	});
+
 	test("a page with no value is an error", () => {
 		expect(failure("page:").error).toContain("Missing value");
 	});

@@ -532,6 +532,16 @@ function followLayers() {
 		}
 	});
 
+	// Popups of features in private layers show page changes too, but the layers topic leaves those
+	// out (see `announcePage`), so every page change reloads the layers as well.
+	let pagesFirst = true;
+	subscribe("wiki", {
+		onEvent: () => {
+			if (pagesFirst) pagesFirst = false;
+			else reload();
+		},
+	});
+
 	let followed: number | null = null;
 	let unsubscribe: (() => void) | undefined;
 	effect(() => {

@@ -1,5 +1,6 @@
 import type { Point } from "@blockmap/shared";
 import {
+	MAX_DIRECTIVE_ROWS,
 	normalizeTitle,
 	pageUrl,
 	parseBody,
@@ -71,6 +72,8 @@ function pictureOf(value: string | undefined, base: URL): string | null {
 /**
  * A map picture of the features that link to a page and that anyone may see, framed on them and
  * drawn with the page's filter. The dimension is the one with most of them. Null when there are none.
+ * Reads at most MAX_DIRECTIVE_ROWS features: this answers an anonymous request, and the frame of a
+ * page with more links than that does not need them all.
  */
 function previewOf(
 	db: Db,
@@ -80,7 +83,9 @@ function previewOf(
 ): string | null {
 	// A quote in the slug cannot be written in a filter term.
 	if (slug.includes('"')) return null;
-	const features = linkedSubjects(db, ANONYMOUS, pageId).features;
+	const features = linkedSubjects(db, ANONYMOUS, pageId, {
+		maxFeatures: MAX_DIRECTIVE_ROWS,
+	}).features;
 	const counts = new Map<string, number>();
 	for (const f of features)
 		counts.set(f.dimension, (counts.get(f.dimension) ?? 0) + 1);

@@ -20,8 +20,9 @@ export const announceWiki = (c: Ctx, change: WikiEvent) =>
 	c.var.svc.events.emit("wiki", change);
 
 /**
- * announceWiki for a page's change, and also the layers of every dimension with a feature or a
- * layer that links to the page: their popups show its title and summary, which may have changed.
+ * announceWiki for a page's change, and also the layers of every dimension where a public layer or
+ * a feature shown in one links to the page: their popups show its title and summary, which may
+ * have changed. Private layers are left out (see `dimensionsLinking`).
  */
 export function announcePage(c: Ctx, change: WikiEvent) {
 	announceWiki(c, change);

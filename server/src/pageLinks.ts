@@ -32,13 +32,16 @@ export type LinkedSubjects = WikiLinked;
  * What links to a wiki page, as the viewer may see it: the features, layers and players whose link
  * names the page, each with the section it names. A feature is listed when it is current and not
  * deleted, its home layer is live, and the viewer may see one of the layers it is in (so a feature
- * in a private layer stays hidden unless the viewer may see that layer). A layer is listed when
- * the viewer may see it. Players are public. A deleted page has no links.
+ * in a private layer stays hidden unless the viewer may see that layer). A feature's layers are
+ * only the ones the viewer may see: its home when that is visible, else the first visible one, and
+ * the rest as `alsoIn`. A layer is listed when the viewer may see it. Players are public. A deleted
+ * page has no links. `maxFeatures` caps how many features are read (the lowest ids first).
  */
 export function linkedSubjects(
 	db: Db,
 	viewer: Viewer,
 	pageId: number,
+	opts: { maxFeatures?: number } = {},
 ): LinkedSubjects {
 	const live = db
 		.select({ id: pageCurrent.pageId })
@@ -60,6 +63,7 @@ export function linkedSubjects(
 			),
 		)
 		.orderBy(features.id)
+		.limit(opts.maxFeatures ?? -1)
 		.all();
 	const linkedLayers = db
 		.select({ layer: layers, dimension: dimensions.slug })
@@ -125,13 +129,13 @@ export function linkedSubjects(
 			effectiveLayerRole(viewer.user, layer, memberships.get(layer.id) ?? null),
 		);
 
+	const visible = new Set(
+		[...known].filter(([, row]) => seeable(row.layer)).map(([id]) => id),
+	);
 	const shown = featureRows.filter(
 		({ revision }) =>
 			known.has(revision.layerId) &&
-			[revision.layerId, ...revision.alsoIn].some((id) => {
-				const row = known.get(id);
-				return row !== undefined && seeable(row.layer);
-			}),
+			[revision.layerId, ...revision.alsoIn].some((id) => visible.has(id)),
 	);
 	const pageOf = pageLinksOf(db, [
 		...linkedLayers.map(({ layer }) => layer),
@@ -139,11 +143,19 @@ export function linkedSubjects(
 	]);
 
 	return {
-		features: viewsOf(db, shown).map((view) => ({
-			...view,
-			dimension: known.get(view.layerId)?.dimension ?? "",
-			section: view.page?.section ?? null,
-		})),
+		features: viewsOf(db, shown).map((view) => {
+			const [layerId = view.layerId, ...alsoIn] = [
+				view.layerId,
+				...view.alsoIn,
+			].filter((id) => visible.has(id));
+			return {
+				...view,
+				layerId,
+				alsoIn,
+				dimension: known.get(layerId)?.dimension ?? "",
+				section: view.page?.section ?? null,
+			};
+		}),
 		layers: linkedLayers
 			.filter(({ layer }) => seeable(layer))
 			.map(({ layer, dimension }) => ({
@@ -164,9 +176,11 @@ export function linkedSubjects(
 }
 
 /**
- * The dimensions with a live feature or a live layer that links to a page (a deleted feature or
- * layer does not count). Their layers topics are announced when the page changes, as their
- * popups show the page's title and summary.
+ * The dimensions whose `layers` topic is announced when a page changes, as their popups show the
+ * page's title and summary: those with a live public layer that links to the page, or a live
+ * feature that links to it and is shown in a live public layer (its home, or one it is also in).
+ * A private layer is not announced, since the topic is public; its members hear of the page
+ * through the `wiki` topic instead, and refetch their layers then.
  */
 export function dimensionsLinking(
 	db: Pick<Db, "all">,
@@ -175,13 +189,17 @@ export function dimensionsLinking(
 	return db
 		.all<{ dimensionId: number }>(
 			sql`SELECT layers.dimension_id AS dimensionId FROM layers
-				WHERE layers.page_id = ${pageId} AND layers.deleted_at IS NULL
+				WHERE layers.page_id = ${pageId} AND layers.deleted_at IS NULL AND layers.visibility = 'public'
 			UNION
 			SELECT l.dimension_id AS dimensionId FROM feature_revisions r
 				JOIN features f ON f.id = r.feature_id
 				JOIN layers l ON l.id = f.layer_id
 				WHERE r.page_id = ${pageId} AND r.deleted = 0 AND l.deleted_at IS NULL
-				AND r.id = (SELECT max(x.id) FROM feature_revisions x WHERE x.feature_id = r.feature_id)`,
+				AND r.id = (SELECT max(x.id) FROM feature_revisions x WHERE x.feature_id = r.feature_id)
+				AND (l.visibility = 'public' OR EXISTS (
+					SELECT 1 FROM json_each(r.also_in) j
+						JOIN layers a ON a.id = j.value
+					WHERE a.deleted_at IS NULL AND a.visibility = 'public'))`,
 		)
 		.map((r) => r.dimensionId);
 }

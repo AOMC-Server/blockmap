@@ -232,6 +232,7 @@ function FeatureCell(props: {
 			return row.page ? (
 				<AppLink href={pageLinkHref(row.page)} context={context}>
 					{row.page.title}
+					{row.page.deleted && " (deleted)"}
 				</AppLink>
 			) : null;
 		case "summary":

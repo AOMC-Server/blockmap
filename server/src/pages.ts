@@ -5,6 +5,7 @@ import {
 	MAX_DIRECTIVES,
 	MAX_PAGE_BODY,
 	normalizeTitle,
+	type PageLink,
 	type ParsedBody,
 	parseBody,
 	propertyValues,
@@ -130,6 +131,26 @@ function applyRedirects(
 			.run();
 }
 
+/**
+ * The links of a page: those in its body and those in its property values (the page shows both as
+ * links), each once.
+ */
+function linksOf(parsed: ParsedBody): PageLink[] {
+	const seen = new Set<string>();
+	const out: PageLink[] = [];
+	const found = [
+		...parsed.links,
+		...Object.values(parsed.properties).flatMap((v) => parseBody(v).links),
+	];
+	for (const l of found) {
+		const key = `${slugKey(l.slug)}#${l.section ?? ""}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(l);
+	}
+	return out;
+}
+
 /** Rewrites what is derived from a page's latest revision, except redirects. */
 function writeCurrent(
 	db: Tx,
@@ -162,7 +183,7 @@ function writeCurrent(
 	// Deleted pages are not found, link to nothing and have no properties to query.
 	if (revision.deleted) return;
 
-	const links = parsed.links.map((l) => ({
+	const links = linksOf(parsed).map((l) => ({
 		fromPageId: pageId,
 		toSlugKey: slugKey(l.slug),
 		toSlug: l.slug,
@@ -584,10 +605,11 @@ const sectionKey = (revisionId: number, anchor: string) =>
 	JSON.stringify([revisionId, anchor]);
 
 /**
- * How links to pages are shown: a function from a stored link to the live page it names, with the
+ * How links to pages are shown: a function from a stored link to the page it names, with the
  * summary of the section it names (or of the page when there is no section, or the section is
- * gone). Every page is read once, so a list of features, layers or players costs the same few
- * queries however long it is. Deleted pages give null.
+ * gone). A deleted page is still shown, as a link that says so: its title and slug as they were,
+ * and no summary. Every page is read once, so a list of features, layers or players costs the same
+ * few queries however long it is. Null only when the page does not exist at all.
  */
 export function pageLinksOf(
 	db: Pick<Db, "select">,
@@ -597,23 +619,21 @@ export function pageLinksOf(
 	const ids = [
 		...new Set(list.flatMap((l) => (l.pageId === null ? [] : [l.pageId]))),
 	];
-	const live = new Map<number, PageCurrentRow>();
+	const pages = new Map<number, PageCurrentRow>();
 	if (ids.length > 0)
 		for (const row of db
 			.select()
 			.from(pageCurrent)
-			.where(
-				and(inArray(pageCurrent.pageId, ids), eq(pageCurrent.deleted, false)),
-			)
+			.where(inArray(pageCurrent.pageId, ids))
 			.all())
-			live.set(row.pageId, row);
+			pages.set(row.pageId, row);
 
 	if (sectionSummaries.size > SECTION_CACHE_MAX) sectionSummaries.clear();
 	const known = new Map<string, string | null>();
 	const missing = new Map<number, Set<string>>();
 	for (const l of list) {
-		const row = l.pageId === null ? undefined : live.get(l.pageId);
-		if (!row || !l.pageSection) continue;
+		const row = l.pageId === null ? undefined : pages.get(l.pageId);
+		if (!row || row.deleted || !l.pageSection) continue;
 		const key = sectionKey(row.revisionId, l.pageSection);
 		if (known.has(key)) continue;
 		const cached = sectionSummaries.get(key);
@@ -643,8 +663,17 @@ export function pageLinksOf(
 		}
 
 	return (link) => {
-		const row = link.pageId === null ? undefined : live.get(link.pageId);
+		const row = link.pageId === null ? undefined : pages.get(link.pageId);
 		if (!row) return null;
+		if (row.deleted)
+			return {
+				id: row.pageId,
+				slug: row.slug,
+				title: row.title,
+				section: null,
+				summary: "",
+				deleted: true,
+			};
 		let section = link.pageSection || null;
 		let summary = row.summary;
 		if (section !== null) {
@@ -658,6 +687,7 @@ export function pageLinksOf(
 			title: row.title,
 			section,
 			summary,
+			deleted: false,
 		};
 	};
 }

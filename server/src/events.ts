@@ -124,12 +124,15 @@ export function createEventHub() {
 	const listeners = new Map<string, Set<Listener>>();
 	const counts = new Map<string, number>();
 	const seqOf = (topic: string) => `${boot}.${counts.get(topic) ?? 0}`;
+	let changed = 0;
 	return {
 		emit<F extends Family>(family: F, ...args: Args<F>) {
 			const topic =
 				args.length === 2 ? topicOf(family, args[0] as number) : family;
 			const data = args.at(-1);
 			counts.set(topic, (counts.get(topic) ?? 0) + 1);
+			if (family === "layers" || family === "map" || family === "wiki")
+				changed++;
 			const seq = seqOf(topic);
 			for (const fn of [...(listeners.get(topic) ?? [])])
 				(fn as (data: unknown, seq: string) => void)(data, seq);
@@ -148,5 +151,10 @@ export function createEventHub() {
 		},
 		/** The seq of the topic's last event, for snapshots. */
 		seq: seqOf,
+		/**
+		 * How many changes to what the map shows (layers and their features, the map, pages) have been
+		 * announced since start. Anything that caches such data is stale once this has moved on.
+		 */
+		changes: () => changed,
 	};
 }

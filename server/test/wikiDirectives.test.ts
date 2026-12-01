@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { createApiToken } from "../src/auth/tokens";
 import { mapInfo } from "../src/db/schema";
+import { createRateLimiter } from "../src/ratelimit";
 import {
 	type Auth,
 	bootTiles,
@@ -174,6 +175,7 @@ describe("the features directive", () => {
 					title: "Iron farm",
 					section: "layout",
 					summary: "It has a clock.",
+					deleted: false,
 				},
 				summary: "It has a clock.",
 			},
@@ -683,5 +685,78 @@ describe("the directive's token scope", () => {
 			"pages",
 		);
 		expect(res.status).toBe(200);
+	});
+});
+
+describe("limits and reuse of answers", () => {
+	test("resolving and directive data are limited per client, with a 429 in the usual shape", async () => {
+		const t = await boot();
+		await makePage(t, "Iron farm");
+		t.services.wikiReadLimiter = createRateLimiter(2);
+		const resolve = (ip?: string) =>
+			t.app.request("/api/wiki/resolve", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					...(ip ? { "X-Forwarded-For": ip } : {}),
+				},
+				body: JSON.stringify({ slugs: ["Iron farm"] }),
+			});
+		expect((await directive(t, null, "pages")).status).toBe(200);
+		expect((await resolve()).status).toBe(200);
+
+		const limited = await resolve();
+		expect(limited.status).toBe(429);
+		expect(await limited.json()).toEqual({
+			error: "too many wiki lookups, slow down",
+		});
+		expect((await directive(t, null, "pages")).status).toBe(429);
+
+		// Another client has its own allowance, and a page read is not limited.
+		expect((await resolve("203.0.113.9")).status).toBe(200);
+		expect((await t.app.request("/wiki/Iron_farm")).status).toBe(200);
+	});
+
+	test("an answer is reused until the map changes, and a new one is made after", async () => {
+		const t = await boot();
+		await makePage(t, "Iron farm");
+		const before = await directive(t, null, "pages");
+		expect(before.body.total).toBe(1);
+		const size = t.services.directiveCache.size;
+		expect((await directive(t, null, "pages")).body).toEqual(before.body);
+		expect(t.services.directiveCache.size).toBe(size);
+
+		await makePage(t, "Iron mine");
+		const after = await directive(t, null, "pages");
+		expect(after.body.total).toBe(2);
+	});
+
+	test("answers are kept per viewer: what one may see is not given to another", async () => {
+		const t = await boot();
+		await makePage(t, "Iron farm");
+		const secret = await makeLayer(t, t.editor, "Secret", {
+			visibility: "private",
+		});
+		await addFeature(t, t.editor, secret, {
+			name: "Hidden",
+			page: { slug: "Iron farm" },
+		});
+		const anon = await features(t, null, { filter: "has:page" });
+		expect(anon.body.rows).toEqual([]);
+		const editor = await features(t, t.editor, { filter: "has:page" });
+		expect(names(editor.body.rows)).toEqual(["Hidden"]);
+		expect((await features(t, null, { filter: "has:page" })).body.rows).toEqual(
+			[],
+		);
+	});
+
+	test("the cache holds at most a fixed number of answers", async () => {
+		const t = await boot();
+		for (let i = 0; i < 205; i++)
+			await directive(t, null, "pages", {
+				sort: i % 2 ? "title" : "updated",
+				limit: String(i + 1),
+			});
+		expect(t.services.directiveCache.size).toBeLessThanOrEqual(200);
 	});
 });

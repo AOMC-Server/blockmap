@@ -176,8 +176,8 @@ export function FeatureEditor() {
 		also: alsoIn.filter((id) => id !== homeId),
 	};
 	const moving = target.mode === "edit" && dest && dest.id !== layer.id;
-	/** A page is chosen to show, but not picked yet: nothing to save until it is. */
-	const pageMissing = linked && link === null;
+	/** A page is chosen to show, but not picked yet, or it was deleted: nothing to save until it is picked again (or the text is shown instead). */
+	const pageMissing = linked && (link === null || link.deleted === true);
 
 	const changeType = (next: FeatureType) => {
 		setType(next);

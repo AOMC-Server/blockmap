@@ -42,7 +42,7 @@ export type FeatureView = {
 	pageId: number | null;
 	/** The section of that page the link names, as stored (may be gone; `page.section` says what shows). */
 	pageSection: string | null;
-	/** The live page the feature links to, with the summary of its section; null for no link or a deleted page. */
+	/** The page the feature links to, with the summary of its section (none if it was deleted); null for no link. */
 	page: PageLinkView | null;
 	authorId: string;
 	updatedAt: number;

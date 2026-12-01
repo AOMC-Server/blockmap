@@ -46,15 +46,15 @@ export function keepPanelsApart(): () => void {
 	};
 }
 
-/** The features (of the layers given) that link to a page, each once. */
+/** The features (of the layers given) that link to a page, each once. A link to a deleted page does not count. */
 export function featuresLinkingTo<
-	F extends { id: number; page?: { id: number } | null },
+	F extends { id: number; page?: { id: number; deleted?: boolean } | null },
 >(layers: readonly { features: readonly F[] }[], pageId: number): F[] {
 	const seen = new Set<number>();
 	const out: F[] = [];
 	for (const layer of layers) {
 		for (const f of layer.features) {
-			if (f.page?.id !== pageId || seen.has(f.id)) continue;
+			if (f.page?.id !== pageId || f.page.deleted || seen.has(f.id)) continue;
 			seen.add(f.id);
 			out.push(f);
 		}

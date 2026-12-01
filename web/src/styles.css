@@ -1759,6 +1759,12 @@ img.banner,
 	overflow-wrap: anywhere;
 }
 
+.popup-page-deleted {
+	margin: 0 0 6px;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+
 /* Right-click menu of the map */
 .context-menu {
 	border-radius: var(--radius);

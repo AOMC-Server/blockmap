@@ -705,6 +705,37 @@ describe("backlinks, missing pages and resolving", () => {
 		expect(res.body).toEqual({ pages: [], next: null });
 	});
 
+	test("a link in a property value is a link: backlinks, missing pages, and after a rebuild", async () => {
+		const t = await boot();
+		await made(t, t.editor, "Iron mine", "Mine.");
+		await made(
+			t,
+			t.editor,
+			"Iron farm",
+			"---\nsupplies: [[Iron mine]], [[Gold mine]]\n---\nNo links here.\n",
+		);
+		const slugs = async (path: string) =>
+			(await call(t, null, "GET", path)).body.pages.map(
+				(p: { slug: string }) => p.slug,
+			);
+		expect(await slugs("/api/wiki/pages/Iron_mine/backlinks")).toEqual([
+			"Iron_farm",
+		]);
+		expect(await slugs("/api/wiki/pages/Gold_mine/backlinks")).toEqual([
+			"Iron_farm",
+		]);
+		const missing = await call(t, null, "GET", "/api/wiki/missing");
+		expect(missing.body.missing).toEqual([{ slug: "Gold_mine", count: 1 }]);
+
+		rebuildPageIndex(t.db);
+		expect(await slugs("/api/wiki/pages/Iron_mine/backlinks")).toEqual([
+			"Iron_farm",
+		]);
+		expect(
+			(await call(t, null, "GET", "/api/wiki/missing")).body.missing,
+		).toEqual([{ slug: "Gold_mine", count: 1 }]);
+	});
+
 	test("resolve says which slugs exist, redirect and were deleted", async () => {
 		const t = await boot();
 		await linked(t);

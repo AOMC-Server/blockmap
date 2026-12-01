@@ -159,6 +159,8 @@ An unknown directive shows its content as plain Markdown, with a warning for edi
 
 **Permissions.** Pages are public. Editors (every logged-in user, unless a membership says otherwise) create, edit and rename pages, and set or change the page links of features, layers and players, as they may edit those. Deleting and restoring a page is for its creator and moderators; deleted pages keep their history and free their titles. Owners set the front page at `/wiki`. Maintenance mode makes the wiki read-only, and a save made from an older revision is refused (409), so the editor can merge. API tokens need the `wiki` scope to write, and `manage` to set the front page.
 
+**Rebuilding the index.** The wiki's index (current pages, links, properties, redirects and search) is derived from the page revisions; `bun run wiki:reindex --data ./data` makes it again, e.g. after a change to how pages are read.
+
 **Licence.** Page text is available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as the editor and the footer of each page say.
 
 ## API

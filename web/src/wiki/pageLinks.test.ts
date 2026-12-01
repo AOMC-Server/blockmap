@@ -27,6 +27,20 @@ describe("pageRefOf and pageInput", () => {
 		expect(pageInput(r)).toEqual({ slug: "Iron_farm", section: "Build" });
 	});
 
+	test("a deleted page's reference says so, and its input is still the link", () => {
+		const r = pageRefOf(
+			{ slug: "Iron_farm", title: "Iron farm", deleted: true },
+			null,
+		);
+		expect(r).toEqual({
+			slug: "Iron_farm",
+			title: "Iron farm",
+			section: null,
+			deleted: true,
+		});
+		expect(pageInput(r)).toEqual({ slug: "Iron_farm", section: null });
+	});
+
 	test("no view is no reference, and no reference is no input", () => {
 		expect(pageRefOf(null, null)).toBeNull();
 		expect(pageInput(null)).toBeNull();

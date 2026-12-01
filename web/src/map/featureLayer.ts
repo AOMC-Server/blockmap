@@ -49,8 +49,8 @@ type RenderFeature = {
 	color: Dye | null;
 	/** How a line or an area is drawn; null or missing: the defaults. */
 	style?: FeatureStyle | null;
-	/** The wiki page the feature links to: it gets a page marker. */
-	page?: { id: number } | null;
+	/** The wiki page the feature links to: it gets a page marker, unless the page was deleted. */
+	page?: { id: number; deleted?: boolean } | null;
 	/** pin: [x, z]; line / polygon: [[x, z], ...]; a line can also be [[[x, z], ...], ...] */
 	geometry: unknown;
 };
@@ -112,7 +112,7 @@ type Prepared = {
 	runs: DashRun[];
 	/** Dashed or patterned: these keep their size on screen when zooming, so they are never cached. */
 	special: boolean;
-	/** Where a line's or area's page marker is drawn; null for pins (their marker is on the icon) and features without a page. */
+	/** Where a line's or area's page marker is drawn; null for pins (their marker is on the icon) and features without a live page. */
 	mark: Pt | null;
 };
 type DrawnPin = { x: number; y: number; item: Prepared };
@@ -125,6 +125,10 @@ type DrawnCluster = {
 	bounds: Bounds;
 	color: Rgb;
 };
+
+/** The page a feature's marker stands for: its link, unless the page has been deleted. */
+const markedPage = (feature: RenderFeature) =>
+	feature.page && !feature.page.deleted ? feature.page : null;
 
 function prepare(feature: RenderFeature, layer: RenderLayer): Prepared {
 	const paths = pathsOf(feature);
@@ -151,7 +155,7 @@ function prepare(feature: RenderFeature, layer: RenderLayer): Prepared {
 		bounds: smooth ? smooth.bounds : boundsOf(points),
 		runs: feature.type === "pin" ? [] : dashRuns(feature.type, paths, smooth),
 		mark:
-			feature.page && feature.type !== "pin"
+			markedPage(feature) && feature.type !== "pin"
 				? markerPoint(feature.type, paths)
 				: null,
 	};
@@ -836,7 +840,7 @@ export class FeatureLayer {
 			ctx.fillStyle = DYE_HEX[this.colorOf(item)];
 			ctx.fill();
 		}
-		if (this.showMarkers && item.feature.page)
+		if (this.showMarkers && markedPage(item.feature))
 			drawPageMarker(ctx, x + ICON_W / 2 - 3, y - ICON_H + 5);
 		if (hittable) this.drawnPins.push({ x, y, item });
 	}

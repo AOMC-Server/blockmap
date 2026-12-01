@@ -59,6 +59,11 @@ export function PagePicker(props: {
 							</button>
 						</div>
 					</div>
+					{value.deleted && (
+						<p class="error-text" role="alert">
+							This page was deleted. Choose another page, or remove the link.
+						</p>
+					)}
 					<div class="page-section-pick">
 						<span class="label">Section</span>
 						<SectionSelect

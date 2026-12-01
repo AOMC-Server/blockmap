@@ -27,6 +27,7 @@ import { targetHref } from "../wiki/links";
 import { MarkupInline } from "../wiki/Markup";
 import { followMapLink } from "../wiki/mapLinks";
 import { isModifiedClick } from "../wiki/navigation";
+import { pageHref } from "../wiki/route";
 import { featureHistoryFor } from "./FeatureHistory";
 import { Banner } from "./icons";
 import { PlayerHead, PlayerLink } from "./PlayerHead";
@@ -40,6 +41,16 @@ const PAGE_CONTEXT: MarkupContext = { onInternalLink: followMapLink };
  */
 function PagePreview(props: { page: PageLinkView }) {
 	const { page } = props;
+	if (page.deleted)
+		return (
+			<div class="popup-page">
+				<p class="popup-page-deleted">
+					The linked page “{page.title}” was deleted.{" "}
+					<a href={pageHref(page.slug)}>Open it</a> to restore it, or edit the
+					feature to link another page.
+				</p>
+			</div>
+		);
 	return (
 		<div class="popup-page">
 			{page.summary.trim() !== "" && (
@@ -194,7 +205,7 @@ export function Popup() {
 				)}
 				<div class="popup-footer">
 					<div class="popup-actions">
-						{page && (
+						{page && !page.deleted && (
 							<button
 								type="button"
 								class="btn small primary"

@@ -30,6 +30,8 @@ export const WRITE_RATE_LIMIT = 120;
 export const PREVIEW_RATE_LIMIT = 30;
 /** Short links made per client per minute. */
 export const SHORT_LINK_RATE_LIMIT = 30;
+/** Wiki lookups (resolving links, directive data) per client per minute; they are reads, so no login. */
+export const WIKI_READ_RATE_LIMIT = 120;
 
 export const limitWrites = createMiddleware<AppEnv>(async (c, next) => {
 	const { user, svc } = c.var;

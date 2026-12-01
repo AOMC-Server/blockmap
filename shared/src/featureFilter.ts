@@ -40,8 +40,8 @@ export type FilterFeature = {
 	builders: { name: string }[];
 	/** Last edit, unix ms. */
 	updatedAt: number;
-	/** The wiki page the feature links to (its current slug), or null. */
-	page: { slug: string } | null;
+	/** The wiki page the feature links to (its current slug), or null. A deleted page matches nothing. */
+	page: { slug: string; deleted?: boolean } | null;
 };
 
 /** What a filter needs from outside the feature. */
@@ -200,12 +200,16 @@ function oneOf(
 
 const named = (s: string) => s.trim() !== "";
 
+/** The page a feature links to, unless it has been deleted. */
+const livePage = (f: FilterFeature) =>
+	f.page && !f.page.deleted ? f.page : null;
+
 const HAS: Record<string, Pred> = {
 	owner: (f) => f.owner !== null,
 	builders: (f) => f.builders.length > 0,
 	name: (f) => named(f.name),
 	description: (f) => named(f.popup),
-	page: (f) => f.page !== null,
+	page: (f) => livePage(f) !== null,
 };
 
 const TYPES: Record<string, FeatureType> = {
@@ -360,7 +364,10 @@ const FIELDS: Record<string, (values: Value[]) => Compiled> = {
 		const keys = values.map((v) => slugKey(slugOf(v.text)));
 		return {
 			values: values.map((v) => v.text),
-			test: (f) => f.page !== null && keys.includes(slugKey(f.page.slug)),
+			test: (f) => {
+				const page = livePage(f);
+				return page !== null && keys.includes(slugKey(page.slug));
+			},
 		};
 	},
 	within: (values) => {

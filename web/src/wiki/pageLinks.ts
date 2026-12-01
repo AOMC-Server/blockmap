@@ -3,8 +3,16 @@ import type { PageLinkInput, PageLinkView } from "@blockmap/shared/pageLinks";
 import type { Section } from "@blockmap/shared/wiki";
 import type { Content, Root } from "./mdast";
 
-/** A page a feature, layer or player links to, and the section of it (null for the whole page). */
-export type PageRef = { slug: string; title: string; section: string | null };
+/**
+ * A page a feature, layer or player links to, and the section of it (null for the whole page).
+ * `deleted`: the page was deleted, so the link has to be changed before it can be saved.
+ */
+export type PageRef = {
+	slug: string;
+	title: string;
+	section: string | null;
+	deleted?: boolean;
+};
 
 /** What saving a page link came to: `pageIssue` is the server's message about the link when that was the refusal. */
 export type PageSave =
@@ -12,10 +20,16 @@ export type PageSave =
 	| { saved: false; pageIssue: string | null };
 
 export function pageRefOf(
-	view: Pick<PageLinkView, "slug" | "title"> | null,
+	view: (Pick<PageLinkView, "slug" | "title"> & { deleted?: boolean }) | null,
 	section: string | null,
 ): PageRef | null {
-	return view ? { slug: view.slug, title: view.title, section } : null;
+	if (!view) return null;
+	return {
+		slug: view.slug,
+		title: view.title,
+		section,
+		...(view.deleted ? { deleted: true } : {}),
+	};
 }
 
 export const pageInput = (ref: PageRef | null): PageLinkInput | null =>

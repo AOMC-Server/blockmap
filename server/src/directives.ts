@@ -47,6 +47,9 @@ export type DirectiveResult<T> =
 	| { ok: true; data: T }
 	| ({ ok: false } & DirectiveFailure);
 
+/** How many directive results the server keeps for reuse (the least recently used go first). */
+export const DIRECTIVE_CACHE_MAX = 200;
+
 /** Padding around the features of a map, in blocks, at least this much and a tenth of the larger side. */
 const MIN_PADDING = 16;
 const PADDING_SHARE = 0.1;
@@ -186,6 +189,11 @@ function visibleLayers(
 				dimension,
 			});
 	return out;
+}
+
+/** The ids of the live layers the viewer may see, of every dimension. */
+export function visibleLayerIdsOf(db: Db, viewer: Viewer): number[] {
+	return [...visibleLayers(db, viewer, undefined).keys()];
 }
 
 /** A feature that matches, with the layer it is listed under (the viewer may see that layer). */

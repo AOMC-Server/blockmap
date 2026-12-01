@@ -1,3 +1,4 @@
+import { MINUTE } from "@blockmap/shared";
 import { normalizeTitle, slugKey, slugOf } from "@blockmap/shared/wiki";
 import {
 	createWikiPageSchema,
@@ -33,13 +34,15 @@ import {
 	users,
 } from "../db/schema";
 import {
+	type DirectiveAttributes,
 	type DirectiveResult,
 	featuresDirective,
 	mapDirective,
 	pagesDirective,
+	visibleLayerIdsOf,
 } from "../directives";
 import { doc } from "../openapi";
-import { linkedSubjects } from "../pageLinks";
+import { type Viewer as LinkViewer, linkedSubjects } from "../pageLinks";
 import {
 	createPage,
 	findPageBySlug,
@@ -50,9 +53,14 @@ import {
 	searchPages,
 } from "../pages";
 import { canEdit, canManage, canModerate } from "../permissions";
+import { clientKey } from "../ratelimit";
 import type { AppEnv, User } from "../types";
 import { validate } from "../validate";
 import { parseId } from "./util";
+
+/** The answer when a client asks for wiki lookups faster than the limit allows. */
+const TOO_MANY_LOOKUPS = "too many wiki lookups, slow down";
+const DIRECTIVES = ["features", "pages", "map"] as const;
 
 type Viewer = {
 	user: User | null;
@@ -194,6 +202,53 @@ const revisionInfo = (r: RevisionRow): WikiRevisionInfo => ({
 
 const nextCursor = (more: boolean, offset: number, limit: number) =>
 	more ? String(offset + limit) : null;
+
+/**
+ * The data of a directive, computed now. The name is one of DIRECTIVES.
+ */
+function directiveData(
+	db: Db,
+	maxZoom: number,
+	viewer: LinkViewer,
+	name: (typeof DIRECTIVES)[number],
+	attributes: DirectiveAttributes,
+): DirectiveResult<unknown> {
+	switch (name) {
+		case "features":
+			return featuresDirective(db, viewer, attributes);
+		case "pages":
+			return pagesDirective(db, attributes);
+		case "map":
+			return mapDirective(db, viewer, maxZoom, attributes);
+	}
+}
+
+/**
+ * What a directive's data is cached under. It depends on the changes announced so far (so a cached
+ * answer is dropped as soon as the map changes), on what the viewer may see (their role and the
+ * layers), on the request with its attributes (trimmed, in key order), and on the minute: a filter
+ * can look at "now" (`edited:`), and a change that is not announced (a player's new name) is then
+ * seen within a minute.
+ */
+function directiveKey(
+	changes: number,
+	role: AppEnv["Variables"]["role"],
+	layerIds: number[],
+	name: string,
+	attributes: DirectiveAttributes,
+): string {
+	const attrs = Object.keys(attributes)
+		.sort()
+		.map((k) => [k, (attributes[k] ?? "").trim()]);
+	return JSON.stringify([
+		changes,
+		Math.floor(Date.now() / MINUTE),
+		role,
+		layerIds,
+		name,
+		attrs,
+	]);
+}
 
 export const wikiRoutes = new Hono<AppEnv>()
 	.get(
@@ -584,12 +639,14 @@ export const wikiRoutes = new Hono<AppEnv>()
 			tag: "Wiki",
 			summary: "Check which slugs have pages",
 			description:
-				"For showing links to missing pages: up to 500 slugs (or titles) at once, answered in the same order as `{pages: [{slug, exists, target?, deleted?}]}`. `exists` is true when a live page has the slug, or the slug is an old name of a live page (then `target` is the page's current slug). `deleted` is set when the page it names was deleted (`exists` is false). A read: it needs no login, no `wiki` scope, and works in maintenance mode.",
-			fails: [400],
+				"For showing links to missing pages: up to 500 slugs (or titles) at once, answered in the same order as `{pages: [{slug, exists, target?, deleted?}]}`. `exists` is true when a live page has the slug, or the slug is an old name of a live page (then `target` is the page's current slug). `deleted` is set when the page it names was deleted (`exists` is false). A read: it needs no login, no `wiki` scope, and works in maintenance mode. Lookups are limited per client (429 when there are too many; the limit is shared with `POST /directive`).",
+			fails: [400, 429],
 		}),
 		validate("json", resolveWikiSlugsSchema),
 		(c) => {
-			const { db } = c.var;
+			const { db, svc } = c.var;
+			if (!svc.wikiReadLimiter.hit(clientKey(c)))
+				return c.json({ error: TOO_MANY_LOOKUPS }, 429);
 			const { slugs } = c.req.valid("json");
 			const keyed = slugs.map((slug) => ({ slug, key: slugKey(slugOf(slug)) }));
 			const keys = [
@@ -638,27 +695,33 @@ export const wikiRoutes = new Hono<AppEnv>()
 			tag: "Wiki",
 			summary: "Get the data of a directive",
 			description:
-				"The data a `::features`, `::pages` or `::map` directive shows, for its `attributes` as written in the markup, as the viewer may see it. `features`: `filter`, `dimension` (default all), `columns` (a list of name, owner, builders, coordinates, layer, page, summary), `sort` (a column, default name); answers the matching features as `rows`, at most 500, with `total` and `truncated`. `pages`: `filter` (the page filter of `GET /pages`), `sort` (title or updated), `limit`; answers `pages`, `total`, `truncated`. `map`: `filter`, `dimension` (default: the map's default); answers the padded `bounds` of the matching features, their `featureIds`, an `imageUrl` (a picture framed on them) and a `mapUrl` (the map opened there). An unknown name answers 404. A read: no login, no `wiki` scope, works in maintenance.",
+				"The data a `::features`, `::pages` or `::map` directive shows, for its `attributes` as written in the markup, as the viewer may see it. `features`: `filter`, `dimension` (default all), `columns` (a list of name, owner, builders, coordinates, layer, page, summary), `sort` (a column, default name); answers the matching features as `rows`, at most 500, with `total` and `truncated`. `pages`: `filter` (the page filter of `GET /pages`), `sort` (title or updated), `limit`; answers `pages`, `total`, `truncated`. `map`: `filter`, `dimension` (default: the map's default); answers the padded `bounds` of the matching features, their `featureIds`, an `imageUrl` (a picture framed on them) and a `mapUrl` (the map opened there). An unknown name answers 404. A read: no login, no `wiki` scope, works in maintenance. Lookups are limited per client (429), shared with `POST /resolve`; answers are reused until the map's data changes.",
 			ok: { 200: "The directive's data" },
-			fails: [400, 404],
+			fails: [400, 404, 429],
 		}),
 		validate("json", directiveRequestSchema),
 		(c) => {
-			const { db, env, user, role } = c.var;
+			const { db, env, svc, user, role } = c.var;
+			if (!svc.wikiReadLimiter.hit(clientKey(c)))
+				return c.json({ error: TOO_MANY_LOOKUPS }, 429);
 			const { name, attributes } = c.req.valid("json");
+			const directive = DIRECTIVES.find((d) => d === name);
+			if (directive === undefined)
+				return c.json({ error: "unknown directive" }, 404);
 			const viewer = { user, role };
-			const answer = <T>(out: DirectiveResult<T>) =>
-				out.ok ? c.json(out.data) : c.json(out.body, out.status);
-			switch (name) {
-				case "features":
-					return answer(featuresDirective(db, viewer, attributes));
-				case "pages":
-					return answer(pagesDirective(db, attributes));
-				case "map":
-					return answer(mapDirective(db, viewer, env.MAX_ZOOM, attributes));
-				default:
-					return c.json({ error: "unknown directive" }, 404);
+			const key = directiveKey(
+				svc.events.changes(),
+				role,
+				visibleLayerIdsOf(db, viewer),
+				directive,
+				attributes,
+			);
+			let out = svc.directiveCache.get(key);
+			if (out === undefined) {
+				out = directiveData(db, env.MAX_ZOOM, viewer, directive, attributes);
+				svc.directiveCache.set(key, out);
 			}
+			return out.ok ? c.json(out.data) : c.json(out.body, out.status);
 		},
 	)
 	.get(

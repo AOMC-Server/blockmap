@@ -212,7 +212,7 @@ async function setPlayerPage(
 function LinkedPage(props: { link: PageLinkView }) {
 	const { link } = props;
 	const state = useWikiPage(link.slug);
-	const page = state.data?.found ? state.data.page : null;
+	const page = state.data?.found && !link.deleted ? state.data.page : null;
 	const parsed = useMemo(
 		() => (page ? parseBody(page.body) : null),
 		[page?.body],
@@ -232,6 +232,12 @@ function LinkedPage(props: { link: PageLinkView }) {
 			<h2 class="linked-page-title">
 				<a href={pageHref(link.slug)}>{link.title}</a>
 			</h2>
+			{link.deleted && (
+				<p class="error-text">
+					This page was deleted. <a href={pageHref(link.slug)}>Open it</a> to
+					restore it, or change the link below.
+				</p>
+			)}
 			{section && (
 				<p class="muted hint">
 					Showing the section “{sectionTitle}”.{" "}

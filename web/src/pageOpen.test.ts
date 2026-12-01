@@ -20,6 +20,11 @@ describe("featuresLinkingTo", () => {
 		expect(featuresLinkingTo(layers, 7).map((f) => f.id)).toEqual([1, 3, 5]);
 		expect(featuresLinkingTo(layers, 9)).toEqual([]);
 	});
+
+	test("a link to a deleted page is not a link to it", () => {
+		const gone = { id: 6, page: { ...page(7), deleted: true } };
+		expect(featuresLinkingTo([{ features: [gone] }], 7)).toEqual([]);
+	});
 });
 
 describe("linkedElsewhere", () => {
