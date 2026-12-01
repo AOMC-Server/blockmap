@@ -7,6 +7,7 @@ import {
 	type Point,
 	playerLookupQuerySchema,
 	playerSearchQuerySchema,
+	updatePlayerSchema,
 } from "@blockmap/shared";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -30,6 +31,7 @@ import {
 	MojangUnavailable,
 } from "../mojang";
 import { doc } from "../openapi";
+import { missingPageIssue, pageLinksOf, storedLinkOf } from "../pages";
 import {
 	type Actor,
 	canEdit,
@@ -337,7 +339,7 @@ export function playerRoutes(mojang: Mojang) {
 				tag: "Players",
 				summary: "Get a player and their features",
 				description:
-					"`owned` and `built` are the features you can see that they own and helped build now, each with its layer (its home, or a layer it is also shown in when you cannot see the home), its owner and builders; `ownership` lists the changes of owner that involved them, newest first. `players` has every player these mention.",
+					"`player.page` is the wiki page the player is linked to (null for none). `owned` and `built` are the features you can see that they own and helped build now, each with its layer (its home, or a layer it is also shown in when you cannot see the home), its owner and builders; `ownership` lists the changes of owner that involved them, newest first. `players` has every player these mention.",
 				params: { id: "Player id or UUID" },
 				fails: [404],
 			}),
@@ -351,6 +353,8 @@ export function playerRoutes(mojang: Mojang) {
 						name: players.name,
 						createdAt: players.createdAt,
 						checkedAt: players.checkedAt,
+						pageId: players.pageId,
+						pageSection: players.pageSection,
 					})
 					.from(players)
 					.where(
@@ -499,7 +503,10 @@ export function playerRoutes(mojang: Mojang) {
 				]);
 
 				return c.json({
-					player: toPlayer(row),
+					player: {
+						...toPlayer(row),
+						page: pageLinksOf(db, [row])(row),
+					},
 					addedAt: row.createdAt,
 					checkedAt: row.checkedAt,
 					owned: current
@@ -513,6 +520,55 @@ export function playerRoutes(mojang: Mojang) {
 					ownership,
 					/** The players `ownership` and the features' owners and builders mention, by id. */
 					players: Object.fromEntries(others),
+				});
+			},
+		)
+		.patch(
+			"/:id",
+			doc({
+				tag: "Players",
+				summary: "Update a player",
+				description:
+					"Anyone who may edit. Links the player to a wiki page (`page`: its title or slug, and optionally a section of it); `null` removes the link. Answers the player with its `page`. 400 if there is no such live page, 404 if there is no such player.",
+				params: { id: "Player id" },
+				fails: [400, 403, 404, 429],
+				login: true,
+			}),
+			requireUser,
+			validate("json", updatePlayerSchema),
+			(c) => {
+				const { db, role } = c.var;
+				if (!canEdit(role)) return c.json({ error: "forbidden" }, 403);
+				const row = db
+					.select({ id: players.id })
+					.from(players)
+					.where(eq(players.id, parseId(c.req.param("id"))))
+					.get();
+				if (!row) return c.json({ error: "not found" }, 404);
+				const link = storedLinkOf(db, c.req.valid("json").page);
+				if ("unknownPage" in link)
+					return c.json(
+						{
+							error: "invalid request",
+							issues: [missingPageIssue(link.unknownPage)],
+						},
+						400,
+					);
+				db.update(players).set(link).where(eq(players.id, row.id)).run();
+				const fresh = db
+					.select({
+						id: players.id,
+						uuid: players.uuid,
+						name: players.name,
+						pageId: players.pageId,
+						pageSection: players.pageSection,
+					})
+					.from(players)
+					.where(eq(players.id, row.id))
+					.get();
+				if (!fresh) return c.json({ error: "not found" }, 404);
+				return c.json({
+					player: { ...toPlayer(fresh), page: pageLinksOf(db, [fresh])(fresh) },
 				});
 			},
 		)

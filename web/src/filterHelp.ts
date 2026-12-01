@@ -16,8 +16,16 @@ export const FILTER_FIELDS: readonly { term: string; text: string }[] = [
 	},
 	{ term: "layer:Bases", text: "In a layer with this name." },
 	{
-		term: "has:owner,builders,name,description",
-		text: "Has an owner, builders, a name or a description.",
+		term: 'page:"Iron farm"',
+		text: "Linked to this wiki page, whichever of its sections.",
+	},
+	{
+		term: "within:42",
+		text: "Inside the area with this feature id, in the same dimension: a pin inside it, or every point of a line or area inside it.",
+	},
+	{
+		term: "has:owner,builders,name,description,page",
+		text: "Has an owner, builders, a name, a description or a wiki page.",
 	},
 	{
 		term: "edited:30d",
@@ -47,5 +55,6 @@ export const FILTER_EXAMPLES: readonly { text: string; note: string }[] = [
 	{ text: "type:line color:red,blue", note: "Red or blue lines" },
 	{ text: "has:owner -edited:1y", note: "Stale claims" },
 	{ text: "player:Steve", note: "Someone's builds" },
+	{ text: "has:page", note: "Features linked to a wiki page" },
 	{ text: "-layer:Bases", note: "Not in the Bases layer" },
 ];

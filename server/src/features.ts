@@ -3,6 +3,7 @@ import {
 	type FeatureInput,
 	type FeatureStyle,
 	type FeatureType,
+	type PageLinkView,
 	type Player,
 } from "@blockmap/shared";
 import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
@@ -14,6 +15,7 @@ import {
 	layers,
 	revisions,
 } from "./db/schema";
+import { pageLinksOf, type StoredLink, storedLinkOf } from "./pages";
 import { playersById, resolvePlayerRefs, syncFeaturePlayers } from "./players";
 import { SEQS_PER_MS } from "./tiles/history";
 
@@ -36,6 +38,12 @@ export type FeatureView = {
 	builderIds: number[];
 	owner: Player | null;
 	builders: Player[];
+	/** The wiki page the feature links to, as stored; see `page`. */
+	pageId: number | null;
+	/** The section of that page the link names, as stored (may be gone; `page.section` says what shows). */
+	pageSection: string | null;
+	/** The live page the feature links to, with the summary of its section; null for no link or a deleted page. */
+	page: PageLinkView | null;
 	authorId: string;
 	updatedAt: number;
 };
@@ -61,6 +69,7 @@ export function toView(
 	feature: { id: number },
 	r: RevisionRow,
 	players: Map<number, Player>,
+	pageOf: (link: StoredLink) => PageLinkView | null,
 ): FeatureView {
 	return {
 		id: feature.id,
@@ -76,17 +85,38 @@ export function toView(
 		ownerId: r.ownerId,
 		builderIds: r.builderIds,
 		...attributionOf(r, players),
+		pageId: r.pageId,
+		pageSection: r.pageSection,
+		page: pageOf(r),
 		authorId: r.authorId,
 		updatedAt: r.createdAt,
 	};
 }
 
-/** toView for a single revision, looking up its players. */
+/** The views of revisions of features, with their players and page links looked up together. */
+export function viewsOf(
+	db: Pick<Db, "select">,
+	rows: { feature: { id: number }; revision: RevisionRow }[],
+): FeatureView[] {
+	const players = playersById(
+		db,
+		rows.flatMap(({ revision }) => playerIdsOf(revision)),
+	);
+	const pageOf = pageLinksOf(
+		db,
+		rows.map(({ revision }) => revision),
+	);
+	return rows.map(({ feature, revision }) =>
+		toView(feature, revision, players, pageOf),
+	);
+}
+
+/** toView for a single revision, looking up its players and page. */
 export const viewOf = (
 	db: Pick<Db, "select">,
 	feature: { id: number },
 	r: RevisionRow,
-) => toView(feature, r, playersById(db, playerIdsOf(r)));
+) => toView(feature, r, playersById(db, playerIdsOf(r)), pageLinksOf(db, [r]));
 
 /**
  * Current (or as-of `at`, a unix ms timestamp) non-deleted features of the given layers.
@@ -165,10 +195,14 @@ export function featuresOfLayers(
 		db,
 		rows.flatMap(({ revision }) => playerIdsOf(revision)),
 	);
+	const pageOf = pageLinksOf(
+		db,
+		rows.map(({ revision }) => revision),
+	);
 	const linked = new Map<number, FeatureView[]>();
 	for (const { feature, revision } of rows) {
 		if (!liveHomes.has(revision.layerId)) continue;
-		const view = toView(feature, revision, players);
+		const view = toView(feature, revision, players, pageOf);
 		byLayer.get(revision.layerId)?.push(view);
 		for (const id of revision.alsoIn) {
 			if (!requested.has(id)) continue;
@@ -219,13 +253,18 @@ export function liveFeatureCount(db: Pick<Db, "all">, layerId: number) {
 	return row?.n ?? 0;
 }
 
-/** What a revision holds, with the owner and builders as player ids. */
+/** What a revision holds, with the owner and builders as player ids and the page link as a page id. */
 type OmitEach<T, K extends PropertyKey> = T extends unknown
 	? Omit<T, K>
 	: never;
-export type RevisionContent = OmitEach<FeatureInput, "owner" | "builders"> & {
+export type RevisionContent = OmitEach<
+	FeatureInput,
+	"owner" | "builders" | "page"
+> & {
 	ownerId: number | null;
 	builderIds: number[];
+	pageId: number | null;
+	pageSection: string | null;
 	deleted?: boolean;
 };
 
@@ -240,6 +279,8 @@ type ContentFields = Pick<
 	| "ownerId"
 	| "builderIds"
 	| "alsoIn"
+	| "pageId"
+	| "pageSection"
 >;
 
 /** The editable fields of a revision, ready to be stored again. */
@@ -255,38 +296,57 @@ export const contentOf = (r: ContentFields): RevisionContent =>
 		alsoIn: r.alsoIn,
 		ownerId: r.ownerId,
 		builderIds: r.builderIds,
+		pageId: r.pageId,
+		pageSection: r.pageSection,
 	}) as RevisionContent;
 
 /**
  * FeatureInput with its owner and builders turned into player ids (adding players given by
- * `{uuid, name}` that the map does not know), or the first player id that does not exist.
+ * `{uuid, name}` that the map does not know), and its page link turned into a page id. Returns
+ * the first player id that does not exist, or the slug of the page that does not, instead.
  */
 export function resolveContent(
 	db: Pick<Db, "select" | "insert">,
 	input: FeatureInput,
 	userId: string | null,
-): RevisionContent | { unknownPlayer: number } {
-	const { owner, builders, ...rest } = input;
+): RevisionContent | { unknownPlayer: number } | { unknownPage: string } {
+	const { owner, builders, page, ...rest } = input;
 	const ownerIds = resolvePlayerRefs(db, owner === null ? [] : [owner], userId);
 	if ("unknown" in ownerIds) return { unknownPlayer: ownerIds.unknown };
 	const builderIds = resolvePlayerRefs(db, builders, userId);
 	if ("unknown" in builderIds) return { unknownPlayer: builderIds.unknown };
+	const link = storedLinkOf(db, page);
+	if ("unknownPage" in link) return link;
 	return {
 		...rest,
 		ownerId: ownerIds.ids[0] ?? null,
 		builderIds: builderIds.ids,
+		...link,
 	};
 }
 
-/** The editable fields of a revision as FeatureInput, with players as `{uuid, name}` so they can be imported elsewhere. */
+/**
+ * The editable fields of a revision as FeatureInput, with players as `{uuid, name}` so they can be
+ * imported elsewhere and the page link as its slug (`slugs` has the live pages; a link to a page
+ * that is gone is left out, and a feature without one has no `page`).
+ */
 export function portableContentOf(
 	r: ContentFields,
 	players: Map<number, Player>,
+	slugs: Map<number, string>,
 ): FeatureInput {
 	// Layer ids mean nothing in another map.
-	const { ownerId, builderIds, alsoIn: _, ...rest } = contentOf(r);
+	const {
+		ownerId,
+		builderIds,
+		alsoIn: _,
+		pageId,
+		pageSection,
+		...rest
+	} = contentOf(r);
 	const ref = (p: Player) => ({ uuid: p.uuid, name: p.name });
 	const owner = ownerId === null ? undefined : players.get(ownerId);
+	const slug = pageId === null ? undefined : slugs.get(pageId);
 	return {
 		...rest,
 		owner: owner ? ref(owner) : null,
@@ -294,6 +354,7 @@ export function portableContentOf(
 			const p = players.get(id);
 			return p ? [ref(p)] : [];
 		}),
+		...(slug === undefined ? {} : { page: { slug, section: pageSection } }),
 	} as FeatureInput;
 }
 
@@ -341,6 +402,8 @@ export function insertRevision(
 			alsoIn,
 			ownerId: content.ownerId,
 			builderIds: content.builderIds,
+			pageId: content.pageId,
+			pageSection: content.pageId === null ? null : content.pageSection,
 		})
 		.returning()
 		.get();

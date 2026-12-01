@@ -15,13 +15,18 @@ const NOW = new Date(2026, 5, 15, 12).getTime();
 
 const LAYERS: ReturnType<FilterContext["layerOf"]>[] = [
 	undefined,
-	{ name: "Town bases", color: "red" },
-	{ name: "Roads", color: "gray" },
-	{ name: "Nether hub", color: "light_blue" },
+	{ name: "Town bases", color: "red", dimensionId: 1 },
+	{ name: "Roads", color: "gray", dimensionId: 1 },
+	{ name: "Nether hub", color: "light_blue", dimensionId: 2 },
 ];
-const ctx: FilterContext = { layerOf: (id) => LAYERS[id], now: NOW };
+const ctx: FilterContext = {
+	layerOf: (id) => LAYERS[id],
+	areaOf: () => undefined,
+	now: NOW,
+};
 
 const pin = (over: Partial<FilterFeature> = {}): FilterFeature => ({
+	id: 1,
 	type: "pin",
 	name: "",
 	popup: "",
@@ -32,6 +37,7 @@ const pin = (over: Partial<FilterFeature> = {}): FilterFeature => ({
 	owner: null,
 	builders: [],
 	updatedAt: NOW,
+	page: null,
 	...over,
 });
 
@@ -284,6 +290,195 @@ describe("edited", () => {
 	test("minus is not edited in that time", () => {
 		expect(matches("-edited:1y", ago(400 * DAY))).toBe(true);
 		expect(matches("-edited:1y", ago(DAY))).toBe(false);
+	});
+});
+
+describe("page", () => {
+	const linked = (slug: string) => pin({ page: { slug } });
+
+	test("has:page is a feature with a live page link", () => {
+		expect(matches("has:page", linked("Iron_farm"))).toBe(true);
+		expect(matches("has:page", pin())).toBe(false);
+		expect(matches("-has:page", pin())).toBe(true);
+		expect(matches("HAS:Page", linked("A"))).toBe(true);
+	});
+
+	test("page:Title is the feature linked to that page", () => {
+		expect(matches("page:Iron_farm", linked("Iron_farm"))).toBe(true);
+		expect(matches("page:Iron_farm", linked("Iron_mine"))).toBe(false);
+		expect(matches("page:Iron_farm", pin())).toBe(false);
+		expect(matches("-page:Iron_farm", pin())).toBe(true);
+	});
+
+	test("titles and slugs are compared the way slugs are: case, spaces and underscores", () => {
+		const f = linked("Iron_farm");
+		for (const text of [
+			"page:Iron_farm",
+			"page:iron_farm",
+			'page:"Iron farm"',
+			'page:"iron  farm"',
+			"page:IRON_FARM",
+		])
+			expect(matches(text, f)).toBe(true);
+	});
+
+	test("a list means any of the pages, and the text of a quoted title may hold a comma", () => {
+		expect(matches("page:Iron_farm,Gold_mine", linked("Gold_mine"))).toBe(true);
+		expect(matches("page:Iron_farm,Gold_mine", linked("Iron_mine"))).toBe(
+			false,
+		);
+		expect(matches('page:"Iron farm"', linked("Iron_farm"))).toBe(true);
+	});
+
+	test("a page with no value is an error", () => {
+		expect(failure("page:").error).toContain("Missing value");
+	});
+});
+
+describe("within", () => {
+	const SQUARE = [
+		[0, 0],
+		[10, 0],
+		[10, 10],
+		[0, 10],
+	];
+	const AREAS: Record<number, { geometry: unknown; dimensionId: number }> = {
+		10: { geometry: SQUARE, dimensionId: 1 },
+		11: { geometry: SQUARE, dimensionId: 2 },
+		12: {
+			geometry: [
+				[0, 0],
+				[5, 5],
+			],
+			dimensionId: 1,
+		},
+	};
+	const place = { ...ctx, areaOf: (id: number) => AREAS[id] };
+	const inside = (text: string, f: FilterFeature) => matches(text, f, place);
+
+	test("a pin inside the area", () => {
+		expect(inside("within:10", pin({ id: 2, geometry: [5, 5] }))).toBe(true);
+		expect(inside("within:10", pin({ id: 2, geometry: [20, 5] }))).toBe(false);
+		expect(inside("-within:10", pin({ id: 2, geometry: [20, 5] }))).toBe(true);
+	});
+
+	test("a line needs every point inside, in both forms", () => {
+		const line = (geometry: unknown) => pin({ id: 3, type: "line", geometry });
+		expect(
+			inside(
+				"within:10",
+				line([
+					[1, 1],
+					[9, 9],
+				]),
+			),
+		).toBe(true);
+		expect(
+			inside(
+				"within:10",
+				line([
+					[1, 1],
+					[19, 9],
+				]),
+			),
+		).toBe(false);
+		expect(
+			inside(
+				"within:10",
+				line([
+					[
+						[1, 1],
+						[2, 2],
+					],
+					[
+						[3, 3],
+						[4, 40],
+					],
+				]),
+			),
+		).toBe(false);
+		expect(
+			inside(
+				"within:10",
+				line([
+					[
+						[1, 1],
+						[2, 2],
+					],
+					[
+						[3, 3],
+						[4, 4],
+					],
+				]),
+			),
+		).toBe(true);
+	});
+
+	test("an area needs every corner inside, and an area is not within itself", () => {
+		const area = (geometry: unknown, id = 4) =>
+			pin({ id, type: "polygon", geometry });
+		expect(
+			inside(
+				"within:10",
+				area([
+					[2, 2],
+					[4, 2],
+					[4, 4],
+				]),
+			),
+		).toBe(true);
+		expect(
+			inside(
+				"within:10",
+				area([
+					[2, 2],
+					[14, 2],
+					[4, 4],
+				]),
+			),
+		).toBe(false);
+		expect(
+			inside("within:10", pin({ id: 10, type: "polygon", geometry: SQUARE })),
+		).toBe(false);
+	});
+
+	test("only features in the same dimension as the area", () => {
+		expect(
+			inside("within:10", pin({ id: 2, layerId: 3, geometry: [5, 5] })),
+		).toBe(false);
+		expect(
+			inside("within:11", pin({ id: 2, layerId: 3, geometry: [5, 5] })),
+		).toBe(true);
+	});
+
+	test("nothing is within an area that is not there, has no outline, or that the viewer cannot see", () => {
+		const f = pin({ id: 2, geometry: [5, 5] });
+		expect(inside("within:99", f)).toBe(false);
+		expect(inside("within:12", f)).toBe(false);
+		expect(
+			inside("within:10", pin({ id: 2, layerId: 9, geometry: [5, 5] })),
+		).toBe(false);
+		expect(matches("within:10", pin({ id: 2, geometry: [5, 5] }), ctx)).toBe(
+			false,
+		);
+	});
+
+	test("a list means within any of the areas", () => {
+		expect(inside("within:99,10", pin({ id: 2, geometry: [5, 5] }))).toBe(true);
+	});
+
+	test("the id must be a number above zero", () => {
+		expect(failure("within:abc").error).toContain("within");
+		expect(failure("within:0").error).toContain("within");
+		expect(failure("within:1.5").error).toContain("within");
+		expect(failure("within:").error).toContain("Missing value");
+	});
+
+	test("ids are written as numbers, and the term keeps them", () => {
+		expect(filterTerms("within:42,7")).toMatchObject([
+			{ field: "within", values: ["42", "7"] },
+		]);
+		expect(filterTerms("within:042")).toBeNull();
 	});
 });
 

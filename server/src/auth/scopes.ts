@@ -46,6 +46,9 @@ export function writeScopeFor(
 	// Deleting a dimension is an owner's act, unlike the rest of dimension management.
 	if (method === "DELETE" && /^\/api\/dimensions\/[^/]+\/?$/.test(path))
 		return "manage";
+	// Linking a player to a page is an edit of the player, which the features scope covers.
+	if (method === "PATCH" && /^\/api\/players\/[^/]+\/?$/.test(path))
+		return "features";
 	for (const [pattern, scope] of WRITE_SCOPES) {
 		if (pattern.test(path)) return scope;
 	}

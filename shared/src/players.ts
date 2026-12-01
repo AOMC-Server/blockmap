@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { pageLinkSchema } from "./pageLinks";
 
 /** Most builders one feature can list. */
 export const MAX_BUILDERS = 50;
@@ -97,4 +98,15 @@ export const playerSearchQuerySchema = z.object({
 
 export const createPlayerSchema = z.object({
 	uuid: uuidSchema,
+});
+
+/** Changes to a player: its link to a wiki page. */
+export const updatePlayerSchema = z.object({
+	page: z
+		.nullable(pageLinkSchema)
+		.check(
+			z.describe(
+				"Wiki page the player is about, with a section of it; `null` removes the link",
+			),
+		),
 });

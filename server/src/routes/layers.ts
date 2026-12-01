@@ -5,6 +5,7 @@ import {
 	featureInputSchema,
 	MAX_FEATURES_PER_LAYER,
 	MAX_LAYERS_PER_USER,
+	type PageLinkView,
 	reorderLayersSchema,
 	reorderSchema,
 	updateLayerSchema,
@@ -33,6 +34,12 @@ import {
 } from "../features";
 import { doc } from "../openapi";
 import { assignOrder, nextSortOrder, sameSet } from "../order";
+import {
+	liveSlugs,
+	missingPageIssue,
+	pageLinksOf,
+	storedLinkOf,
+} from "../pages";
 import {
 	type Actor,
 	canEdit,
@@ -76,7 +83,12 @@ const layerIsLive = (db: Pick<Db, "select">, id: number) =>
 		.where(and(eq(layers.id, id), isNull(layers.deletedAt)))
 		.get() !== undefined;
 
-function serializeLayer(layer: LayerRow, canEdit: boolean, canManage: boolean) {
+function serializeLayer(
+	layer: LayerRow,
+	canEdit: boolean,
+	canManage: boolean,
+	page: PageLinkView | null,
+) {
 	return {
 		id: layer.id,
 		dimensionId: layer.dimensionId,
@@ -87,6 +99,7 @@ function serializeLayer(layer: LayerRow, canEdit: boolean, canManage: boolean) {
 		visibility: layer.visibility,
 		sortOrder: layer.sortOrder,
 		createdBy: layer.createdBy,
+		page,
 		canEdit,
 		canManage,
 	};
@@ -154,12 +167,14 @@ export const layerRoutes = new Hono<AppEnv>()
 				visible.map((l) => l.id),
 				at,
 			);
+			const pageOf = pageLinksOf(db, visible);
 			return c.json({
 				layers: visible.map((l) => ({
 					...serializeLayer(
 						l,
 						!readOnly && canEditLayer(role, l, roleOn(l)),
 						!readOnly && canManageLayer(user, role, l),
+						pageOf(l),
 					),
 					features: byLayer.get(l.id) ?? [],
 				})),
@@ -230,7 +245,9 @@ export const layerRoutes = new Hono<AppEnv>()
 				);
 			announceLayers(c, dim.id);
 			return c.json(
-				{ layer: { ...serializeLayer(layer, true, true), features: [] } },
+				{
+					layer: { ...serializeLayer(layer, true, true, null), features: [] },
+				},
 				201,
 			);
 		},
@@ -285,7 +302,7 @@ export const layerRoutes = new Hono<AppEnv>()
 			tag: "Layers",
 			summary: "Update a layer",
 			description:
-				"Anyone who may edit the layer can change its name, colour, `hiddenByDefault` and `style` (the default look of its lines and areas; `null` clears it); changing `visibility` requires the layer's creator or a moderator. Order is changed with `POST /api/layers/reorder`.",
+				"Anyone who may edit the layer can change its name, colour, `hiddenByDefault`, `style` (the default look of its lines and areas; `null` clears it) and `page` (the wiki page the layer is about, with a section of it; `null` removes the link; a page that does not exist is 400); changing `visibility` requires the layer's creator or a moderator. Order is changed with `POST /api/layers/reorder`.",
 			params: { id: "Layer id" },
 			fails: [400, 403, 404, 429],
 			login: true,
@@ -300,7 +317,7 @@ export const layerRoutes = new Hono<AppEnv>()
 			if (!canEditLayer(c.var.role, found.layer, found.layerRole))
 				return c.json({ error: "forbidden" }, 403);
 
-			const body = c.req.valid("json");
+			const { page, ...body } = c.req.valid("json");
 			// Making a layer private or public again is a decision for its creator or a moderator.
 			if (
 				body.visibility !== undefined &&
@@ -309,6 +326,15 @@ export const layerRoutes = new Hono<AppEnv>()
 				if (!canManageLayer(user, c.var.role, found.layer))
 					return c.json({ error: "forbidden" }, 403);
 			}
+			const link = page === undefined ? undefined : storedLinkOf(db, page);
+			if (link && "unknownPage" in link)
+				return c.json(
+					{
+						error: "invalid request",
+						issues: [missingPageIssue(link.unknownPage)],
+					},
+					400,
+				);
 			const updated = db.transaction((tx) => {
 				const row = tx
 					.update(layers)
@@ -316,6 +342,7 @@ export const layerRoutes = new Hono<AppEnv>()
 						...body,
 						style:
 							body.style === undefined ? undefined : cleanStyle(body.style),
+						...link,
 					})
 					.where(and(eq(layers.id, found.layer.id), isNull(layers.deletedAt)))
 					.returning()
@@ -339,6 +366,7 @@ export const layerRoutes = new Hono<AppEnv>()
 					updated,
 					true,
 					canManageLayer(user, c.var.role, updated),
+					pageLinksOf(db, [updated])(updated),
 				),
 			});
 		},
@@ -416,6 +444,8 @@ export const layerRoutes = new Hono<AppEnv>()
 				if (firstFullLayer(tx, alsoIn) !== null) return "full";
 				const resolved = resolveContent(tx, content, user.id);
 				if ("unknownPlayer" in resolved) return "no player";
+				if ("unknownPage" in resolved)
+					return { missingPage: resolved.unknownPage } as const;
 				return insertFeature(
 					tx,
 					layerId,
@@ -428,6 +458,14 @@ export const layerRoutes = new Hono<AppEnv>()
 			if (view === "no player")
 				return c.json({ error: "player not found" }, 404);
 			if (view === "full") return c.json({ error: "layer is full" }, 409);
+			if ("missingPage" in view)
+				return c.json(
+					{
+						error: "invalid request",
+						issues: [missingPageIssue(view.missingPage)],
+					},
+					400,
+				);
 			announceLayers(c, found.layer.dimensionId);
 			return c.json({ feature: view }, 201);
 		},
@@ -485,7 +523,7 @@ export const layerRoutes = new Hono<AppEnv>()
 			tag: "Layers",
 			summary: "Export a layer as JSON",
 			description:
-				"An array of `{type, name, popup, color, style, geometry, owner, builders}`; `style` is only there for lines and areas, and players are given as `{uuid, name}` so the file can be imported into another map.",
+				"An array of `{type, name, popup, color, style, geometry, owner, builders}`; `style` is only there for lines and areas, players are given as `{uuid, name}` so the file can be imported into another map, and `page` is `{slug, section}` for a link to a wiki page (left out when there is none).",
 			params: { id: "Layer id" },
 			fails: [404],
 		}),
@@ -499,7 +537,11 @@ export const layerRoutes = new Hono<AppEnv>()
 				`attachment; filename="layer-${found.layer.id}.json"`,
 			);
 			const players = playersById(db, list.flatMap(playerIdsOf));
-			return c.json(list.map((f) => portableContentOf(f, players)));
+			const slugs = liveSlugs(
+				db,
+				list.map((f) => f.pageId),
+			);
+			return c.json(list.map((f) => portableContentOf(f, players, slugs)));
 		},
 	)
 	.post(
@@ -508,7 +550,7 @@ export const layerRoutes = new Hono<AppEnv>()
 			tag: "Layers",
 			summary: "Import features into a layer",
 			description:
-				"Anyone who may edit the layer can add to it; replacing its features with `replace=1` requires the layer's creator or a moderator. Replaced features are deleted as revisions, so they stay in the history. Answers 409 if the layer would exceed its feature limit, and returns the numbers `imported` and `replaced`.",
+				"Anyone who may edit the layer can add to it; replacing its features with `replace=1` requires the layer's creator or a moderator. Replaced features are deleted as revisions, so they stay in the history. Answers 409 if the layer would exceed its feature limit, and returns the numbers `imported` and `replaced`. Every page an item links to must exist on this map (400 names the first that does not).",
 			params: { id: "Layer id" },
 			ok: { 201: "Imported" },
 			fails: [400, 403, 404, 409, 429],
@@ -552,6 +594,13 @@ export const layerRoutes = new Hono<AppEnv>()
 					),
 				);
 				if (playersById(tx, ids).size !== new Set(ids).size) return "no player";
+				const missing = items.flatMap((item, index) => {
+					const link = storedLinkOf(tx, item.page);
+					return "unknownPage" in link
+						? [{ index, slug: link.unknownPage }]
+						: [];
+				})[0];
+				if (missing) return { missingPage: missing } as const;
 
 				for (const f of existing) {
 					// Features that are only shown here stay where they are.
@@ -577,6 +626,7 @@ export const layerRoutes = new Hono<AppEnv>()
 					);
 					// Checked above, so this cannot happen.
 					if ("unknownPlayer" in resolved) throw new Error("unknown player");
+					if ("unknownPage" in resolved) throw new Error("unknown page");
 					insertFeature(tx, layerId, order++, user.id, resolved);
 				}
 				return existing.length;
@@ -588,6 +638,19 @@ export const layerRoutes = new Hono<AppEnv>()
 				return c.json(
 					{ error: `a layer holds at most ${MAX_FEATURES_PER_LAYER} features` },
 					409,
+				);
+			if (typeof out === "object")
+				return c.json(
+					{
+						error: "invalid request",
+						issues: [
+							{
+								path: [out.missingPage.index, "page", "slug"],
+								message: missingPageIssue(out.missingPage.slug).message,
+							},
+						],
+					},
+					400,
 				);
 			announceLayers(c, found.layer.dimensionId);
 			return c.json({ imported: items.length, replaced: out }, 201);

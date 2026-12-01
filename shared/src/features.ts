@@ -1,10 +1,15 @@
 import * as z from "zod/mini";
 import { DYES } from "./colors";
+import { pageLinkSchema } from "./pageLinks";
 import { MAX_BUILDERS, type PlayerRef, playerRefSchema } from "./players";
 import { blockCoord, MAX_NAME, nonEmpty } from "./schemas";
+import { MAX_TITLE } from "./wiki/limits";
 
 export { MAX_NAME };
 export const MAX_POPUP = 2000;
+/** Why a feature can't have both popup text and a page link (W5.1). */
+export const POPUP_AND_PAGE =
+	"A feature has either popup text or a page link, not both.";
 export const MAX_VERTICES = 2000;
 export const MAX_FEATURES_PER_LAYER = 5000;
 /** Most layers besides its home that one feature can be shown in. */
@@ -219,6 +224,12 @@ function builderList() {
 	);
 }
 
+/** A feature has its own popup text or a page link, not both. */
+const popupOrPage = z.refine<{ popup: string; page?: unknown }>(
+	(f) => f.popup === "" || !f.page,
+	{ message: POPUP_AND_PAGE, path: ["page"] },
+);
+
 const common = {
 	name: z
 		.string()
@@ -258,6 +269,15 @@ const common = {
 				`Players who helped build it, as player ids or \`{uuid, name}\`; at most ${MAX_BUILDERS}, default none`,
 			),
 		),
+	page: z.optional(
+		z
+			.nullable(pageLinkSchema)
+			.check(
+				z.describe(
+					"Wiki page the feature links to, with a section of it; `null` (default) for no link. A feature with a link has no popup text",
+				),
+			),
+	),
 };
 
 const featureStyle = z
@@ -274,31 +294,37 @@ const featureType = <T extends FeatureTypeName>(type: T) =>
 		.check(z.describe("Kind of feature: `pin`, `line` or `polygon`"));
 
 export const featureInputSchema = z.discriminatedUnion("type", [
-	z.object({
-		type: featureType("pin"),
-		geometry: pointSchema.check(z.describe("`[x, z]` in block coordinates")),
-		...common,
-	}),
-	z.object({
-		type: featureType("line"),
-		geometry: lineGeometry.check(
-			z.describe(
-				`One path \`[[x, z], ...]\` or several \`[[[x, z], ...], ...]\` in block coordinates, with at least 2 different points and at most ${MAX_VERTICES} points in total`,
+	z
+		.object({
+			type: featureType("pin"),
+			geometry: pointSchema.check(z.describe("`[x, z]` in block coordinates")),
+			...common,
+		})
+		.check(popupOrPage),
+	z
+		.object({
+			type: featureType("line"),
+			geometry: lineGeometry.check(
+				z.describe(
+					`One path \`[[x, z], ...]\` or several \`[[[x, z], ...], ...]\` in block coordinates, with at least 2 different points and at most ${MAX_VERTICES} points in total`,
+				),
 			),
-		),
-		style: featureStyle,
-		...common,
-	}),
-	z.object({
-		type: featureType("polygon"),
-		geometry: polygonGeometry.check(
-			z.describe(
-				`Corners \`[[x, z], ...]\` in block coordinates, 3 to ${MAX_VERTICES} points that do not all lie on a single line`,
+			style: featureStyle,
+			...common,
+		})
+		.check(popupOrPage),
+	z
+		.object({
+			type: featureType("polygon"),
+			geometry: polygonGeometry.check(
+				z.describe(
+					`Corners \`[[x, z], ...]\` in block coordinates, 3 to ${MAX_VERTICES} points that do not all lie on a single line`,
+				),
 			),
-		),
-		style: featureStyle,
-		...common,
-	}),
+			style: featureStyle,
+			...common,
+		})
+		.check(popupOrPage),
 ]);
 export type FeatureInput = z.infer<typeof featureInputSchema>;
 export type FeatureType = FeatureInput["type"];
@@ -386,6 +412,29 @@ export const featurePatchSchema = z.object({
 				z.positive(),
 				z.describe(
 					"Id of the layer to move the feature to, in the same dimension",
+				),
+			),
+	),
+	page: z.optional(
+		z
+			.nullable(pageLinkSchema)
+			.check(
+				z.describe(
+					"New wiki page link, with a section of it; `null` removes the link. Setting a link clears the popup text, so one update cannot set both",
+				),
+			),
+	),
+});
+
+/** Create a wiki page from a feature's popup text and link the feature to it. */
+export const createFeaturePageSchema = z.object({
+	title: z.optional(
+		z
+			.string()
+			.check(
+				z.maxLength(MAX_TITLE),
+				z.describe(
+					`Title of the new page, at most ${MAX_TITLE} characters; default: the feature's name`,
 				),
 			),
 	),
@@ -492,6 +541,15 @@ export const updateLayerSchema = z
 		hiddenByDefault: z.optional(layerHiddenByDefault),
 		visibility: z.optional(layerVisibilitySchema),
 		style: z.optional(layerStyle),
+		page: z.optional(
+			z
+				.nullable(pageLinkSchema)
+				.check(
+					z.describe(
+						"Wiki page the layer is about, with a section of it; `null` removes the link",
+					),
+				),
+		),
 	})
 	.check(z.refine(nonEmpty, "nothing to update"));
 export type UpdateLayer = z.infer<typeof updateLayerSchema>;

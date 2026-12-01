@@ -81,12 +81,21 @@ effect(() => {
 	return () => clearInterval(timer);
 });
 
-/** The layers' details a filter looks up; "now" is taken when the filter or the layers change, and on each tick. */
+/** The layers and areas a filter looks up; "now" is taken when the filter or the layers change, and on each tick. */
 const context = computed<FilterContext>(() => {
 	state.value;
 	clock.value;
 	const byId = new Map(layersData.value.map((l) => [l.id, l]));
-	return { layerOf: (id) => byId.get(id), now: Date.now() };
+	const areas = new Map<number, { geometry: unknown; dimensionId: number }>();
+	for (const l of layersData.value)
+		for (const f of l.features)
+			if (f.type === "polygon")
+				areas.set(f.id, { geometry: f.geometry, dimensionId: l.dimensionId });
+	return {
+		layerOf: (id) => byId.get(id),
+		areaOf: (id) => areas.get(id),
+		now: Date.now(),
+	};
 });
 
 /** Whether a feature passes the filter in effect (everything does when there is none). */

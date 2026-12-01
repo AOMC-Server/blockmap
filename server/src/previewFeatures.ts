@@ -10,6 +10,7 @@ import {
 import {
 	type FilterContext,
 	type FilterFeature,
+	filterTerms,
 	parseFeatureFilter,
 } from "@blockmap/shared/featureFilter";
 import {
@@ -102,13 +103,28 @@ export function loadOverlayLayers(
 	);
 	const parsed = filter === null ? null : parseFeatureFilter(filter);
 	const active = parsed?.ok ? parsed.filter : null;
+	// `within:` can name an area that is not drawn, so the areas of every public layer count.
+	const areas = new Map<number, { geometry: unknown; dimensionId: number }>();
+	if (
+		filter !== null &&
+		(filterTerms(filter) ?? []).some((t) => t.field === "within")
+	)
+		for (const list of featuresOfLayers(db, [...owners.keys()], at).values())
+			for (const f of list)
+				if (f.type === "polygon")
+					areas.set(f.id, { geometry: f.geometry, dimensionId });
 	const ctx: FilterContext = {
 		layerOf: (id) => {
 			const layer = owners.get(id);
 			return layer
-				? { name: layer.name, color: dyeOf(layer.color, "red") }
+				? {
+						name: layer.name,
+						color: dyeOf(layer.color, "red"),
+						dimensionId: layer.dimensionId,
+					}
 				: undefined;
 		},
+		areaOf: (id) => areas.get(id),
 		now: Date.now(),
 	};
 	const seen = new Set<number>();

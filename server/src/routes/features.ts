@@ -1,14 +1,16 @@
 import type { Role } from "@blockmap/shared";
 import {
+	createFeaturePageSchema,
 	featureHistoryQuerySchema,
 	featureInputSchema,
 	featurePatchSchema,
 	MAX_FEATURES_PER_LAYER,
+	POPUP_AND_PAGE,
 } from "@blockmap/shared";
 import { and, desc, eq, isNull, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { announceLayers } from "../announce";
+import { announceLayers, announceWiki } from "../announce";
 import { requireUser, userOf } from "../auth/session";
 import type { Db } from "../db/client";
 import {
@@ -32,7 +34,14 @@ import {
 } from "../features";
 import { doc } from "../openapi";
 import {
+	createPage,
+	missingPageIssue,
+	pageEvent,
+	storedLinkOf,
+} from "../pages";
+import {
 	type Actor,
+	canEdit,
 	canEditLayer,
 	canModerate,
 	loadLayerAccess,
@@ -102,7 +111,7 @@ export const featureRoutes = new Hono<AppEnv>()
 			tag: "Features",
 			summary: "Update a feature",
 			description:
-				"Send `baseRevisionId` (the `revisionId` you last saw) to avoid overwriting someone else's change: if the feature has a newer revision, the answer is 409 with `{ error, feature }`, the current state. `layerId` moves the feature to another layer of the same dimension (you must be able to edit both; 409 `layer is full` if the target layer is full).",
+				"Send `baseRevisionId` (the `revisionId` you last saw) to avoid overwriting someone else's change: if the feature has a newer revision, the answer is 409 with `{ error, feature }`, the current state. `layerId` moves the feature to another layer of the same dimension (you must be able to edit both; 409 `layer is full` if the target layer is full). `page` links the feature to a wiki page (by title or slug, and optionally a section of it), `null` removes the link; setting a link clears the popup text, and a feature with a link cannot have popup text (400). A page that does not exist is 400.",
 			params: { id: "Feature id" },
 			fails: [400, 403, 404, 409, 429],
 			login: true,
@@ -116,7 +125,7 @@ export const featureRoutes = new Hono<AppEnv>()
 			if (typeof found === "number")
 				return c.json({ error: failure[found] }, found);
 
-			const { baseRevisionId, layerId, ...patch } = c.req.valid("json");
+			const { baseRevisionId, layerId, page, ...patch } = c.req.valid("json");
 			const toLayerId = layerId ?? found.feature.layerId;
 			const moving = toLayerId !== found.feature.layerId;
 			const before = latestRevision(db, found.feature.id)?.alsoIn ?? [];
@@ -167,11 +176,27 @@ export const featureRoutes = new Hono<AppEnv>()
 					(id) => !current.alsoIn.includes(id) && id !== found.feature.layerId,
 				);
 				if (firstFullLayer(tx, added) !== null) return { status: 422 } as const;
+				// Setting a link clears the popup text; a link the update does not mention stays.
+				const popup = patch.popup ?? (page ? "" : current.popup);
+				const link =
+					page === undefined
+						? { pageId: current.pageId, pageSection: current.pageSection }
+						: storedLinkOf(tx, page);
+				if ("unknownPage" in link)
+					return {
+						status: 400,
+						issues: [missingPageIssue(link.unknownPage)],
+					} as const;
+				if (link.pageId !== null && popup !== "")
+					return {
+						status: 400,
+						issues: [{ path: ["page"], message: POPUP_AND_PAGE }],
+					} as const;
 				const merged = featureInputSchema.safeParse({
 					alsoIn,
 					type: patch.type ?? current.type,
 					name: patch.name ?? current.name,
-					popup: patch.popup ?? current.popup,
+					popup,
 					color: patch.color === undefined ? current.color : patch.color,
 					style: patch.style === undefined ? current.style : patch.style,
 					geometry: patch.geometry ?? current.geometry,
@@ -179,10 +204,18 @@ export const featureRoutes = new Hono<AppEnv>()
 					builders: patch.builders ?? current.builderIds,
 				});
 				if (!merged.success)
-					return { status: 400, error: merged.error } as const;
-				const content = resolveContent(tx, merged.data, user.id);
-				if ("unknownPlayer" in content)
-					return { status: 404, player: content.unknownPlayer } as const;
+					return {
+						status: 400,
+						issues: formatIssues(merged.error.issues),
+					} as const;
+				const resolved = resolveContent(tx, merged.data, user.id);
+				if ("unknownPlayer" in resolved)
+					return { status: 404, player: resolved.unknownPlayer } as const;
+				if ("unknownPage" in resolved)
+					return {
+						status: 400,
+						issues: [missingPageIssue(resolved.unknownPage)],
+					} as const;
 				if (moving) moveFeature(tx, found.feature.id, toLayerId);
 				return {
 					status: 200,
@@ -190,7 +223,7 @@ export const featureRoutes = new Hono<AppEnv>()
 						tx,
 						{ id: found.feature.id, layerId: toLayerId },
 						user.id,
-						content,
+						{ ...resolved, ...link },
 					),
 				} as const;
 			});
@@ -211,16 +244,91 @@ export const featureRoutes = new Hono<AppEnv>()
 				case 422:
 					return c.json({ error: "layer is full" }, 409);
 				case 400:
-					return c.json(
-						{
-							error: "invalid feature",
-							issues: formatIssues(out.error.issues),
-						},
-						400,
-					);
+					return c.json({ error: "invalid feature", issues: out.issues }, 400);
 				default:
 					announceLayers(c, found.layer.dimensionId);
 					return c.json({ feature: viewOf(db, found.feature, out.row) });
+			}
+		},
+	)
+	.post(
+		"/:id/page",
+		doc({
+			tag: "Features",
+			summary: "Create a wiki page from a feature",
+			description:
+				'Anyone who may edit the feature, and who may create pages: a token needs the `wiki` scope as well as `features`. In one step, makes a page titled after the feature (or after `title`) whose body is the feature\'s popup text, links the feature to it (the whole page) and clears its popup text. The feature must not link to a page yet (409 `reason: "linked"`). A title that is taken is 409 `reason: "title_taken"` with the `slug` of the page that has it; a title that is not allowed is 400.',
+			params: { id: "Feature id" },
+			ok: { 201: "Page created; the feature links to it" },
+			fails: [400, 403, 404, 409, 429],
+			login: true,
+		}),
+		requireUser,
+		validate("json", createFeaturePageSchema),
+		async (c) => {
+			const { db, role } = c.var;
+			const user = userOf(c);
+			if (c.var.authVia === "token" && !c.var.scopes?.includes("wiki"))
+				return c.json({ error: 'this token lacks the "wiki" scope' }, 403);
+			const found = await editable(c.var, c.req.param("id"));
+			if (typeof found === "number")
+				return c.json({ error: failure[found] }, found);
+			if (!canEdit(role)) return c.json({ error: "forbidden" }, 403);
+
+			const { title } = c.req.valid("json");
+			const out = db.transaction((tx) => {
+				const current = latestRevision(tx, found.feature.id);
+				if (!current || current.deleted) return { status: 404 } as const;
+				if (current.pageId !== null)
+					return { status: 409, reason: "linked" } as const;
+				const created = createPage(tx, user.id, {
+					title: title ?? current.name,
+					body: current.popup,
+					comment: "",
+				});
+				if (!created.ok) {
+					return created.status === 400
+						? ({ status: 400, issues: created.issues } as const)
+						: ({
+								status: 409,
+								reason: "title_taken",
+								slug: created.slug,
+							} as const);
+				}
+				const row = insertRevision(tx, found.feature, user.id, {
+					...contentOf(current),
+					popup: "",
+					pageId: created.pageId,
+					pageSection: null,
+				});
+				return { status: 201, row, created } as const;
+			});
+			switch (out.status) {
+				case 404:
+					return c.json({ error: "not found" }, 404);
+				case 400:
+					return c.json({ error: "invalid request", issues: out.issues }, 400);
+				case 409:
+					return "reason" in out && out.reason === "linked"
+						? c.json(
+								{
+									error: "the feature already links to a page",
+									reason: "linked",
+								},
+								409,
+							)
+						: c.json(
+								{
+									error: "A page with this title already exists.",
+									reason: "title_taken",
+									slug: out.slug,
+								},
+								409,
+							);
+				default:
+					announceWiki(c, pageEvent(out.created));
+					announceLayers(c, found.layer.dimensionId);
+					return c.json({ feature: viewOf(db, found.feature, out.row) }, 201);
 			}
 		},
 	)

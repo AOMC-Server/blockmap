@@ -1,4 +1,6 @@
+import type { PageLinkInput, PageLinkView } from "@blockmap/shared";
 import {
+	hasSection,
 	MAX_COMMENT,
 	MAX_DIRECTIVES,
 	MAX_PAGE_BODY,
@@ -6,13 +8,14 @@ import {
 	type ParsedBody,
 	parseBody,
 	propertyValues,
+	sectionSummary,
 	slugKey,
 	slugOf,
 	titleError,
 } from "@blockmap/shared/wiki";
 import type { WikiEvent } from "@blockmap/shared/wikiApi";
 import type { PageFilterTerm } from "@blockmap/shared/wikiFilter";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./db/client";
 import {
 	pageCurrent,
@@ -515,4 +518,130 @@ export function searchPages(db: Pick<Db, "all">, search: PageSearch) {
 		})),
 		more: rows.length > limit,
 	};
+}
+
+/** Where a feature, layer or player links: a page by id, and a section of it (null: the whole page). */
+export type StoredLink = { pageId: number | null; pageSection: string | null };
+
+/**
+ * The stored link for a page link as given (null for none), or the slug when no live page has it.
+ * An old name of a renamed page leads to that page.
+ */
+export function storedLinkOf(
+	db: Pick<Db, "select">,
+	page: PageLinkInput | null | undefined,
+): StoredLink | { unknownPage: string } {
+	if (!page) return { pageId: null, pageSection: null };
+	const found = findPageBySlug(db, page.slug);
+	if (!found || found.row.deleted) return { unknownPage: page.slug };
+	return { pageId: found.row.pageId, pageSection: page.section || null };
+}
+
+export const missingPageIssue = (slug: string) => ({
+	path: ["page", "slug"],
+	message: `There is no page “${slug}”.`,
+});
+
+/** Section summaries by revision and anchor (null: no such heading). A revision never changes, so these stay valid. */
+const sectionSummaries = new Map<string, string | null>();
+const SECTION_CACHE_MAX = 10_000;
+const sectionKey = (revisionId: number, anchor: string) =>
+	JSON.stringify([revisionId, anchor]);
+
+/**
+ * How links to pages are shown: a function from a stored link to the live page it names, with the
+ * summary of the section it names (or of the page when there is no section, or the section is
+ * gone). Every page is read once, so a list of features, layers or players costs the same few
+ * queries however long it is. Deleted pages give null.
+ */
+export function pageLinksOf(
+	db: Pick<Db, "select">,
+	links: Iterable<StoredLink>,
+): (link: StoredLink) => PageLinkView | null {
+	const list = [...links];
+	const ids = [
+		...new Set(list.flatMap((l) => (l.pageId === null ? [] : [l.pageId]))),
+	];
+	const live = new Map<number, PageCurrentRow>();
+	if (ids.length > 0)
+		for (const row of db
+			.select()
+			.from(pageCurrent)
+			.where(
+				and(inArray(pageCurrent.pageId, ids), eq(pageCurrent.deleted, false)),
+			)
+			.all())
+			live.set(row.pageId, row);
+
+	if (sectionSummaries.size > SECTION_CACHE_MAX) sectionSummaries.clear();
+	const known = new Map<string, string | null>();
+	const missing = new Map<number, Set<string>>();
+	for (const l of list) {
+		const row = l.pageId === null ? undefined : live.get(l.pageId);
+		if (!row || !l.pageSection) continue;
+		const key = sectionKey(row.revisionId, l.pageSection);
+		if (known.has(key)) continue;
+		const cached = sectionSummaries.get(key);
+		if (cached !== undefined) {
+			known.set(key, cached);
+			continue;
+		}
+		const anchors = missing.get(row.revisionId) ?? new Set<string>();
+		anchors.add(l.pageSection);
+		missing.set(row.revisionId, anchors);
+	}
+	if (missing.size > 0)
+		for (const rev of db
+			.select({ id: pageRevisions.id, body: pageRevisions.body })
+			.from(pageRevisions)
+			.where(inArray(pageRevisions.id, [...missing.keys()]))
+			.all()) {
+			const parsed = parseBody(rev.body);
+			for (const anchor of missing.get(rev.id) ?? []) {
+				const key = sectionKey(rev.id, anchor);
+				const summary = hasSection(parsed, anchor)
+					? sectionSummary(rev.body, anchor)
+					: null;
+				sectionSummaries.set(key, summary);
+				known.set(key, summary);
+			}
+		}
+
+	return (link) => {
+		const row = link.pageId === null ? undefined : live.get(link.pageId);
+		if (!row) return null;
+		let section = link.pageSection || null;
+		let summary = row.summary;
+		if (section !== null) {
+			const found = known.get(sectionKey(row.revisionId, section));
+			if (found == null) section = null;
+			else summary = found;
+		}
+		return {
+			id: row.pageId,
+			slug: row.slug,
+			title: row.title,
+			section,
+			summary,
+		};
+	};
+}
+
+/** The slugs of the live pages among `ids`. */
+export function liveSlugs(
+	db: Pick<Db, "select">,
+	ids: Iterable<number | null>,
+): Map<number, string> {
+	const list = [...new Set(ids)].filter((id): id is number => id !== null);
+	if (list.length === 0) return new Map();
+	return new Map(
+		db
+			.select({ id: pageCurrent.pageId, slug: pageCurrent.slug })
+			.from(pageCurrent)
+			.where(
+				and(inArray(pageCurrent.pageId, list), eq(pageCurrent.deleted, false)),
+			)
+			.all()
+			.map((r) => [r.id, r.slug]),
+	);
 }

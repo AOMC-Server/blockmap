@@ -5,19 +5,28 @@
  * not. A term is a word or "quoted phrase" (searched like the Layers panel does), or
  * `field:value` with `a,b` for any of several values and quotes for values with spaces, or
  * `area>5000` / `area<100`. Fields: type, player, owner, builder, color, layer, has, edited
- * (`edited:15min`, `2h`, `7d`, `2w`, `6m`, `1y`).
+ * (`edited:15min`, `2h`, `7d`, `2w`, `6m`, `1y`), page (`page:"Iron farm"`, the wiki page a
+ * feature links to) and within (`within:42`, the features inside the area with feature id 42).
  * There is no OR, AND or brackets.
  *
  * The exports below are relied on by the web app and the server.
  */
 import { DYES, type Dye } from "./colors";
-import { type FeatureType, type Point, TYPE_LABEL } from "./features";
+import {
+	type FeatureType,
+	type LineGeometry,
+	linePaths,
+	type Point,
+	TYPE_LABEL,
+} from "./features";
 import { MAX_FILTER_LENGTH } from "./schemas";
+import { slugKey, slugOf } from "./wiki/title";
 
 export { MAX_FILTER_LENGTH };
 
 /** What a filter looks at in a feature. Both the web app's FeatureData and the server's FeatureView fit. */
 export type FilterFeature = {
+	id: number;
 	type: FeatureType;
 	name: string;
 	popup: string;
@@ -31,12 +40,20 @@ export type FilterFeature = {
 	builders: { name: string }[];
 	/** Last edit, unix ms. */
 	updatedAt: number;
+	/** The wiki page the feature links to (its current slug), or null. */
+	page: { slug: string } | null;
 };
 
 /** What a filter needs from outside the feature. */
 export type FilterContext = {
-	/** A layer the feature is in; undefined when not known (hidden from the viewer). */
-	layerOf: (id: number) => { name: string; color: Dye } | undefined;
+	/** A layer the feature is in, and the dimension it is in; undefined when not known (hidden from the viewer). */
+	layerOf: (
+		id: number,
+	) => { name: string; color: Dye; dimensionId: number } | undefined;
+	/** An area (a polygon feature) the viewer can see, by feature id; undefined for anything else. For `within:`. */
+	areaOf: (
+		featureId: number,
+	) => { geometry: unknown; dimensionId: number } | undefined;
 	/** "Now" for `edited:30d`, unix ms. */
 	now: number;
 };
@@ -188,6 +205,7 @@ const HAS: Record<string, Pred> = {
 	builders: (f) => f.builders.length > 0,
 	name: (f) => named(f.name),
 	description: (f) => named(f.popup),
+	page: (f) => f.page !== null,
 };
 
 const TYPES: Record<string, FeatureType> = {
@@ -214,6 +232,46 @@ function areaOf(f: FilterFeature): number | undefined {
 		sum += x1 * z2 - x2 * z1;
 	}
 	return Math.abs(sum) / 2;
+}
+
+const ringOf = (geometry: unknown): Point[] | null =>
+	Array.isArray(geometry) && geometry.length >= 3 && geometry.every(isPoint)
+		? (geometry as Point[])
+		: null;
+
+/** The points that make up a feature: a pin's point, every vertex of a line, every corner of an area. */
+function pointsOf(f: FilterFeature): Point[] {
+	if (f.type === "pin") return isPoint(f.geometry) ? [f.geometry] : [];
+	if (f.type === "line")
+		return linePaths(f.geometry as LineGeometry)
+			.flat()
+			.filter(isPoint);
+	return ringOf(f.geometry) ?? [];
+}
+
+/** Even-odd rule, as the map's hit test uses it. */
+function insideRing(p: Point, ring: Point[]): boolean {
+	const [px, pz] = p;
+	let inside = false;
+	for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+		const [xi, zi] = ring[i] as Point;
+		const [xj, zj] = ring[j] as Point;
+		if (zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi) + xi)
+			inside = !inside;
+	}
+	return inside;
+}
+
+/** Whether every point of the feature lies inside the area with id `areaId`, in the same dimension. An area is not within itself. */
+function isWithin(f: FilterFeature, areaId: number, ctx: FilterContext) {
+	if (f.id === areaId) return false;
+	const area = ctx.areaOf(areaId);
+	const ring = area ? ringOf(area.geometry) : null;
+	if (!area || !ring) return false;
+	const home = ctx.layerOf(f.layerId);
+	if (!home || home.dimensionId !== area.dimensionId) return false;
+	const points = pointsOf(f);
+	return points.length > 0 && points.every((p) => insideRing(p, ring));
 }
 
 const MINUTE = 60_000;
@@ -296,6 +354,24 @@ const FIELDS: Record<string, (values: Value[]) => Compiled> = {
 			values: values.map((v) => v.text),
 			test: (f, ctx) =>
 				layerNamesOf(f, ctx).some((n) => names.includes(n.toLowerCase())),
+		};
+	},
+	page: (values) => {
+		const keys = values.map((v) => slugKey(slugOf(v.text)));
+		return {
+			values: values.map((v) => v.text),
+			test: (f) => f.page !== null && keys.includes(slugKey(f.page.slug)),
+		};
+	},
+	within: (values) => {
+		const ids = values.map((v) =>
+			/^[1-9]\d*$/.test(v.text)
+				? Number(v.text)
+				: fail(`“within” takes the id of an area, like within:42`, v.at),
+		);
+		return {
+			values: ids.map(String),
+			test: (f, ctx) => ids.some((id) => isWithin(f, id, ctx)),
 		};
 	},
 	has: (values) => {

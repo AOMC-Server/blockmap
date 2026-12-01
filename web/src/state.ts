@@ -4,6 +4,7 @@ import type {
 	FeatureType,
 	Point,
 } from "@blockmap/shared/features";
+import type { PageLinkView } from "@blockmap/shared/pageLinks";
 import type { Player } from "@blockmap/shared/players";
 import { canEdit, canModerate, isReadOnly } from "@blockmap/shared/roles";
 import type { DimensionTheme } from "@blockmap/shared/schemas";
@@ -39,6 +40,10 @@ export type FeatureData = {
 	builderIds: number[];
 	owner: Player | null;
 	builders: Player[];
+	pageId: number | null;
+	pageSection: string | null;
+	/** The wiki page the feature links to, with the summary of the section it names (or of the page); null for none. */
+	page: PageLinkView | null;
 };
 
 export type LayerData = Omit<
