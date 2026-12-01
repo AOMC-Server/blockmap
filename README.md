@@ -144,6 +144,23 @@ Links from the old version (`/?dim=&x=&z=&zoom=`, where zoom was a Leaflet level
 
 **Private layers** (a layer's visibility setting) are only visible to map moderators and the layer's members. The layer's creator and moderators get a _Sharing_ button for members and layer invite links.
 
+## Wiki
+
+The wiki holds what things are and their history, next to the map, which holds where they are. A **page** is a Markdown document with revisions. Features, layers and players link to pages: a linked feature shows the page's summary in its popup and gets a page marker on the map, and _Read_ opens the page in a panel beside the map (the open page is part of the map's address, so the view can be shared). A page shows what is on the map about it, grouped by section, and what links to it. Pages live at `/wiki/<Title>`, with `/wiki/<Title>/history` for revisions and diffs, and `/wiki/Special:AllPages`, `Special:RecentChanges`, `Special:MissingPages`, `Special:Tags` and search. Map search finds pages as well.
+
+**Markup.** Pages are CommonMark with tables, strikethrough, footnotes and autolinks; raw HTML is shown as text. A body may start with a front matter block of `key: value` lines between `---` lines. Every property is shown in a box at the top and can be searched (`tags:redstone`); `image` (a picture from the file library) and `tags` (a comma list) have a meaning of their own. `[[Title]]`, `[[Title#Section]]` and `[[Title|label]]` link to pages, and a link to a missing page offers to create it. Titles can't contain `[ ] | # /`. Any link to the app's own address is internal (map views, layers, players, files, pages), and images come only from the file library (`![alt](/files/…)`). Directives use the generic syntax `:name[text]{attr=value}`, `::name{…}` and `:::name` … `:::`:
+
+- `:::note` and `:::warning` are callout boxes, and `:::spoiler{title="…"}` collapses its content.
+- `::map{filter dimension}` shows a picture of the features the filter matches, which opens the map there.
+- `::features{filter columns sort dimension}` is a table; `columns` picks from `name`, `owner`, `builders`, `coordinates`, `layer`, `page` and `summary` (default `name,layer,coordinates`).
+- `::pages{filter sort limit}` lists the pages the filter matches, with their summaries; `sort` is `title` (default) or `updated`.
+
+An unknown directive shows its content as plain Markdown, with a warning for editors. Directive data is computed with the viewer's access, so features they may not see are left out. Filters use the map's [filter](#filters) language, plus `has:page`, `page:"Title"` (linked to that page) and `within:<feature id>` (inside that area). Page filters use the same syntax over properties, for example `tags:farm -has:image`.
+
+**Permissions.** Pages are public. Editors (every logged-in user, unless a membership says otherwise) create, edit and rename pages, and set or change the page links of features, layers and players, as they may edit those. Deleting and restoring a page is for its creator and moderators; deleted pages keep their history and free their titles. Owners set the front page at `/wiki`. Maintenance mode makes the wiki read-only, and a save made from an older revision is refused (409), so the editor can merge. API tokens need the `wiki` scope to write, and `manage` to set the front page.
+
+**Licence.** Page text is available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as the editor and the footer of each page say.
+
 ## API
 
 The full reference is rendered by [Scalar](https://scalar.com) at `/scalar`, with a selector for two documents:
