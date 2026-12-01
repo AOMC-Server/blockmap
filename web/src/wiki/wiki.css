@@ -1433,10 +1433,14 @@ span.wiki-directive-error {
 }
 
 /* What the map knows of a player, after their text: builds, changes of owner. */
+/* A block formatting context: beside the infobox it narrows instead of running under it. */
 .wiki-player-sections {
 	display: flow-root;
-	clear: both;
-	margin-top: 24px;
+	margin-top: 20px;
+}
+
+.page-root .wiki-empty p:first-child {
+	margin-top: 0;
 }
 
 .wiki-player-sections > section + section {

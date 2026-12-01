@@ -21,7 +21,7 @@ import { type OnMap, useOnMap } from "./linked";
 import { onMapSummary } from "./onMap";
 import { PlayerCard, type PlayerData, PlayerSections } from "./PlayerArticle";
 import { revisionNumbers, useRevisions } from "./revisionList";
-import { pageHref, specialHref } from "./route";
+import { pageHref, playerHref, specialHref } from "./route";
 import { goto } from "./router";
 
 export const LICENCE_URL = "https://creativecommons.org/licenses/by-sa/4.0/";
@@ -87,8 +87,18 @@ export function ArticleRoute(props: {
 								/>
 							)
 						}
+						empty={
+							<EmptyText
+								who={player?.player.name ?? null}
+								editHref={
+									player
+										? playerHref(player.player, "edit")
+										: pageHref(page.slug, "edit")
+								}
+							/>
+						}
+						after={player && <PlayerSections data={player} />}
 					/>
-					{player && <PlayerSections data={player} />}
 					<Footer page={page} />
 				</>
 			)}
@@ -119,6 +129,26 @@ function OnMapLine(props: { onMap: OnMap }) {
 			Show on the map
 			<span class="wiki-onmap-count">{summary}</span>
 		</AppLink>
+	);
+}
+
+/** What a page without text says: nothing is written yet, and for editors the way to write it. */
+export function EmptyText(props: { who: string | null; editHref: string }) {
+	return (
+		<>
+			<p class="muted">
+				{props.who
+					? `Nobody has written about ${props.who} yet.`
+					: "This page has no text yet."}
+			</p>
+			{wikiWritable.value && (
+				<p>
+					<WikiLink href={props.editHref} class="btn primary">
+						{props.who ? `Write about ${props.who}` : "Write it"}
+					</WikiLink>
+				</p>
+			)}
+		</>
 	);
 }
 

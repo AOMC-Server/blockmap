@@ -26,10 +26,10 @@ import {
 import { currentMap, isModerator, readOnly } from "../state";
 import { Banner } from "../ui/icons";
 import { PlayerHead, PlayerName, playerLabel } from "../ui/PlayerHead";
-import { ArticleRoute } from "./Article";
+import { ArticleRoute, EmptyText } from "./Article";
 import { wikiWritable } from "./data";
 import { EditorRoute } from "./Editor";
-import { WikiFrame, WikiLink } from "./Frame";
+import { WikiFrame } from "./Frame";
 import { HistoryRoute } from "./History";
 import { reloadWiki, wikiTick } from "./live";
 import { playerHref } from "./route";
@@ -182,19 +182,15 @@ function NoPageYet(props: { data: PlayerData; reload: () => void }) {
 					<aside class="wiki-infobox" aria-label={`About ${player.name}`}>
 						<PlayerCard data={data} onChange={props.reload} />
 					</aside>
-					<div class="wiki-markup wiki-body wiki-lead">
-						<p class="muted">Nobody has written about {player.name} yet.</p>
-						{wikiWritable.value && (
-							<p>
-								<WikiLink href={playerHref(player, "edit")} class="btn primary">
-									Write about {player.name}
-								</WikiLink>
-							</p>
-						)}
+					<div class="wiki-markup wiki-body wiki-lead wiki-empty">
+						<EmptyText
+							who={player.name}
+							editHref={playerHref(player, "edit")}
+						/>
 					</div>
+					<PlayerSections data={data} />
 				</div>
 			</div>
-			<PlayerSections data={data} />
 		</WikiFrame>
 	);
 }
@@ -313,11 +309,11 @@ export function PlayerCard(props: {
 						type="button"
 						class="btn small"
 						disabled={busy}
-						title={
+						title={`Fetch the name and skin from Mojang now. ${
 							data.checkedAt === null
-								? "Never checked with Mojang"
-								: `Checked with Mojang ${formatTime(data.checkedAt)}`
-						}
+								? "Never checked yet."
+								: `Last checked ${formatTime(data.checkedAt)}.`
+						}`}
 						onClick={() =>
 							void act(
 								() =>
@@ -328,7 +324,7 @@ export function PlayerCard(props: {
 							)
 						}
 					>
-						Refresh name and skin
+						Refresh
 					</button>
 					<button
 						type="button"
@@ -348,7 +344,7 @@ export function PlayerCard(props: {
 							);
 						}}
 					>
-						Delete player
+						Delete
 					</button>
 				</div>
 			)}

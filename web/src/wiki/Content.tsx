@@ -50,6 +50,10 @@ export function Content(props: {
 	editor?: boolean;
 	/** Leads the infobox (a player's card). */
 	infoboxLead?: ComponentChildren;
+	/** Shown instead of the text when the page has none. */
+	empty?: ComponentChildren;
+	/** Follows the text, beside the infobox while it lasts (a player's builds). */
+	after?: ComponentChildren;
 	/** Takes over clicks on links (see MarkupContext.onInternalLink); the wiki itself follows them. */
 	onInternalLink?: MarkupContext["onInternalLink"];
 }) {
@@ -62,6 +66,8 @@ export function Content(props: {
 		editor = false,
 		onInternalLink,
 		infoboxLead,
+		empty,
+		after,
 	} = props;
 	const parsed = useMemo(() => parseBody(body), [body]);
 	const slugs = useMemo(() => linkSlugs(parsed), [parsed]);
@@ -112,6 +118,10 @@ export function Content(props: {
 					/>
 				)}
 				{rest.length > 0 && <Body nodes={rest} state={state} footnotes />}
+				{nodes.length === 0 && empty && (
+					<div class="wiki-markup wiki-body wiki-lead wiki-empty">{empty}</div>
+				)}
+				{after}
 			</div>
 		</div>
 	);
