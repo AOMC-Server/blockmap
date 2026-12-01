@@ -27,6 +27,7 @@ Options:
   --cookie <value>          log in with this session cookie value instead
   --width <w,w>             viewport widths (default ${MOBILE_WIDTH},${DESKTOP_WIDTH}); --height <h> (default 900)
   --full                    full-page screenshot
+  --mode <dark|light>       colour mode; --style <bedrock|win98|xp|modern> interface style
   --base <url>              server (default $SHOT_BASE or http://localhost:3000)
   --write                   allow writes (POST/PATCH/...); by default they are aborted
   --name <name>             file name stem instead of one made from the route
@@ -57,6 +58,8 @@ const {
 		base: { type: "string" },
 		name: { type: "string" },
 		full: { type: "boolean" },
+		mode: { type: "string" },
+		style: { type: "string" },
 		write: { type: "boolean" },
 		click: { type: "string", multiple: true },
 		"click-text": { type: "string", multiple: true },
@@ -115,6 +118,8 @@ const widths = (values.width ?? `${MOBILE_WIDTH},${DESKTOP_WIDTH}`)
 	.map(Number);
 if (widths.some((w) => !(w >= 200 && w <= 4000)))
 	die("--width takes pixel widths, e.g. 390,1440");
+if (values.mode && values.mode !== "dark" && values.mode !== "light")
+	die("--mode must be dark or light");
 const height = values.height ? Number(values.height) : undefined;
 if (height !== undefined && !(height >= 200 && height <= 4000))
 	die("--height takes a pixel height, e.g. 900");
@@ -196,7 +201,7 @@ async function shoot(
 			.slice(0, 80);
 	const file = join(
 		shotDir,
-		`${slug || "root"}-${width}${role ? `-${role}` : ""}.png`,
+		`${slug || "root"}-${width}${role ? `-${role}` : ""}${values.mode ? `-${values.mode}` : ""}${values.style ? `-${values.style}` : ""}.png`,
 	);
 	rmSync(file, { force: true });
 	const page = await context.newPage();
@@ -244,6 +249,8 @@ const results = (
 				height,
 				cookie,
 				readOnly: !values.write,
+				mode: values.mode as "dark" | "light" | undefined,
+				style: values.style,
 			});
 			const out = await mapLimit(routes, 3, (r) => shoot(context, r, width));
 			await context.close();

@@ -15,7 +15,8 @@ See README.md for the layout, commands and conventions. Before finishing a task 
     `--as owner`.
   - Interactions run in order, each followed by a settle: `--click <sel>`, `--click-text "Read more"`,
     `--click-at 720,440` (a feature on the map; centre the map on it with `/v2/?dim=…&x=…&z=…&zoom=…`), `--press Escape`,
-    `--fill 'input[name=q]=text'`, `--wait <sel>`. Also `--width 1440`, `--height`, `--full`, `--name`.
+    `--fill 'input[name=q]=text'`, `--wait <sel>`. Also `--width 1440`, `--height`, `--full`, `--name`, and the look:
+    `--mode light`, `--style xp` (bedrock, win98, xp, modern).
   - Read-only by default: writes are aborted (except POSTs that only read). `--write` allows them; only against a
     throw-away copy of the data.
   - First time on a machine: `bun run setup:browsers`.

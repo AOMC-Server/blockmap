@@ -69,6 +69,9 @@ export type ContextOptions = {
 	js?: boolean;
 	/** Abort every write (non-GET/HEAD, except the POSTs that only read). */
 	readOnly?: boolean;
+	/** Appearance, written into the app's saved settings before any page loads. */
+	mode?: "dark" | "light";
+	style?: string;
 };
 
 export async function newContext(
@@ -84,6 +87,22 @@ export async function newContext(
 		locale: "en-GB",
 		serviceWorkers: "block",
 	});
+	if (opts.mode || opts.style) {
+		await context.addInitScript(
+			(appearance) => {
+				const key = "blockmap.settings";
+				let saved: Record<string, unknown> = {};
+				try {
+					saved = JSON.parse(localStorage.getItem(key) || "{}");
+				} catch {}
+				localStorage.setItem(key, JSON.stringify({ ...saved, ...appearance }));
+			},
+			{
+				...(opts.mode ? { mode: opts.mode } : {}),
+				...(opts.style ? { style: opts.style } : {}),
+			},
+		);
+	}
 	if (opts.readOnly) {
 		await context.route("**/*", (route) => {
 			const request = route.request();
