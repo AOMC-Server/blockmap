@@ -1,6 +1,7 @@
 import type { PageLinkInput, PageLinkView } from "@blockmap/shared";
 import {
 	hasSection,
+	isPlayerTitle,
 	MAX_COMMENT,
 	MAX_DIRECTIVES,
 	MAX_PAGE_BODY,
@@ -38,6 +39,8 @@ export type PageContent = {
 	body: string;
 	comment: string;
 	deleted?: boolean;
+	/** Allows a `Player:` title: a player's own page. */
+	player?: boolean;
 };
 
 type Issue = { path: string[]; message: string };
@@ -67,7 +70,7 @@ export function prepareContent(
 ): { ok: true; prepared: Prepared } | { ok: false; issues: Issue[] } {
 	const issues: Issue[] = [];
 	const title = normalizeTitle(content.title);
-	const problem = titleError(title);
+	const problem = titleError(title, { player: content.player });
 	if (problem) issues.push({ path: ["title"], message: problem });
 	if (content.comment.length > MAX_COMMENT)
 		issues.push({
@@ -264,7 +267,20 @@ export function insertPageRevision(
 	authorId: string,
 	content: PageContent,
 ): SaveResult {
-	const checked = prepareContent(content);
+	// A player's page keeps its title: it may be saved under it, not renamed into or out of it.
+	const current = db
+		.select({ title: pageCurrent.title })
+		.from(pageCurrent)
+		.where(eq(pageCurrent.pageId, pageId))
+		.get();
+	const keepsTitle =
+		current !== undefined &&
+		normalizeTitle(content.title) === current.title &&
+		isPlayerTitle(current.title);
+	const checked = prepareContent({
+		...content,
+		player: content.player || keepsTitle,
+	});
 	if (!checked.ok) return { ok: false, status: 400, issues: checked.issues };
 	const { prepared } = checked;
 	if (!content.deleted) {

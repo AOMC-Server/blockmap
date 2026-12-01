@@ -19,6 +19,7 @@ import {
 } from "./Frame";
 import { type OnMap, useOnMap } from "./linked";
 import { onMapSummary } from "./onMap";
+import { PlayerCard, type PlayerData, PlayerSections } from "./PlayerArticle";
 import { revisionNumbers, useRevisions } from "./revisionList";
 import { pageHref, specialHref } from "./route";
 import { goto } from "./router";
@@ -26,8 +27,12 @@ import { goto } from "./router";
 export const LICENCE_URL = "https://creativecommons.org/licenses/by-sa/4.0/";
 
 /** The page of a slug: its text, what is on the map, and what can be done with it. */
-export function ArticleRoute(props: { slug: string }) {
-	const { slug } = props;
+export function ArticleRoute(props: {
+	slug: string;
+	/** The player whose page this is: their card leads the infobox, their builds follow the text. */
+	player?: PlayerData;
+}) {
+	const { slug, player } = props;
 	const state = useWikiPage(slug);
 	const data = state.data;
 	const onMap = useOnMap(
@@ -52,7 +57,7 @@ export function ArticleRoute(props: { slug: string }) {
 	const page = data.page;
 	return (
 		<WikiFrame
-			title={page.title}
+			title={player ? player.player.name : page.title}
 			article={{
 				slug: page.slug,
 				view: "read",
@@ -69,7 +74,21 @@ export function ArticleRoute(props: { slug: string }) {
 				<DeletedNotice page={page} />
 			) : (
 				<>
-					<Content body={page.body} page={page} onMap={onMap} />
+					<Content
+						body={page.body}
+						page={page}
+						onMap={onMap}
+						infoboxLead={
+							player && (
+								<PlayerCard
+									data={player}
+									pageSlug={page.slug}
+									onChange={state.reload}
+								/>
+							)
+						}
+					/>
+					{player && <PlayerSections data={player} />}
 					<Footer page={page} />
 				</>
 			)}
@@ -85,7 +104,8 @@ function OnMapLine(props: { onMap: OnMap }) {
 		? onMapSummary({
 				features: linked.features.length,
 				layers: linked.layers.length,
-				players: linked.players.length,
+				// Players are not on the map: a page about one is their page.
+				players: 0,
 			})
 		: null;
 	if (summary === null) return null;

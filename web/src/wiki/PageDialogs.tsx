@@ -343,7 +343,8 @@ function PlayerPicker(props: {
 
 type Showing = "none" | "features" | "layer" | "player";
 
-const SHOWING: readonly Showing[] = ["none", "features", "layer", "player"];
+// A player has their own page (Player:<name>), started from them; it is not chosen here.
+const SHOWING: readonly Showing[] = ["none", "features", "layer"];
 const SHOWING_NAMES: Record<Showing, string> = {
 	none: "None",
 	features: "Features",
@@ -572,11 +573,6 @@ const LINK_TABS: { id: LinkTab; label: string; about: string }[] = [
 		id: "layer",
 		label: "Layer",
 		about: "The layer's settings link to this page.",
-	},
-	{
-		id: "player",
-		label: "Player",
-		about: "The player's page shows this page at the top.",
 	},
 ];
 

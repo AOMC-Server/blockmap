@@ -11,6 +11,7 @@ import {
 } from "@aomc-server/block-ui/theme";
 import { effect } from "@preact/signals";
 import { render } from "preact";
+import { playerKeyFromPath } from "./players";
 import { settings } from "./settings";
 import { currentDimensionTheme, currentMap, dimSlug } from "./state";
 import { savePalette } from "./theme";
@@ -18,7 +19,6 @@ import { App } from "./ui/App";
 import { FilesPage } from "./ui/FilesPage";
 import { InvitePage, inviteTokenFromPath } from "./ui/InvitePage";
 import { ManagePage } from "./ui/ManagePage";
-import { PlayerPage, playerKeyFromPath } from "./ui/PlayerPage";
 import { PlayersPage } from "./ui/PlayersPage";
 import { PrivacyPage } from "./ui/PrivacyPage";
 import { SettingsPage } from "./ui/SettingsPage";
@@ -85,13 +85,11 @@ render(
 			<StatsPage />
 		) : path === "/players" ? (
 			<PlayersPage />
-		) : playerKey ? (
-			<PlayerPage playerKey={decodeURIComponent(playerKey)} />
 		) : path === "/privacy" ? (
 			<PrivacyPage />
 		) : onFiles ? (
 			<FilesPage />
-		) : onWiki ? (
+		) : onWiki || playerKey ? (
 			<WikiApp />
 		) : (
 			<App />

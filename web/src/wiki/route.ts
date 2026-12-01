@@ -23,6 +23,8 @@ export type WikiRoute =
 			oldid: number | null;
 			/** `?diff=a,b` on the history: two revisions to compare, older first. */
 			diff: [number, number] | null;
+			/** `?uuid=` on a player's page (`Player:<name>`): who it is, whatever the name says. */
+			uuid: string | null;
 	  }
 	| {
 			kind: "special";
@@ -32,6 +34,8 @@ export type WikiRoute =
 			/** `Special:Search?q=`. */
 			query: string;
 	  }
+	/** `/players/<id or UUID>`: a player, whose page is the wiki page about them. */
+	| { kind: "player"; key: string }
 	| { kind: "unknown" };
 
 const SPECIAL = /^special:(.*)$/i;
@@ -66,6 +70,11 @@ export function parseWikiRoute(
 	search: string,
 ): WikiRoute | null {
 	const path = pathname.replace(/\/+$/, "");
+	const player = /^\/players\/([^/]+)$/.exec(path);
+	if (player) {
+		const key = decode(player[1]!);
+		return key ? { kind: "player", key } : { kind: "unknown" };
+	}
 	if (path !== WIKI_PREFIX && !path.startsWith(`${WIKI_PREFIX}/`)) return null;
 	const rest = path.slice(WIKI_PREFIX.length + 1);
 	if (rest === "") return { kind: "home" };
@@ -110,7 +119,17 @@ export function parseWikiRoute(
 		view,
 		oldid: view === "view" ? positiveInt(params.get("oldid")) : null,
 		diff: view === "history" ? parseDiff(params.get("diff")) : null,
+		uuid: params.get("uuid"),
 	};
+}
+
+/** The address of a player's page: `Player:<name>`, with the UUID that keeps it theirs. */
+export function playerHref(
+	player: { name: string; uuid: string },
+	view: PageView = "view",
+): string {
+	const base = pageHref(`Player:${player.name}`, view);
+	return `${base}${base.includes("?") ? "&" : "?"}uuid=${player.uuid}`;
 }
 
 /** A slug in a path: the characters encoded, the colon kept (it is common in `Special:`). */
@@ -147,7 +166,8 @@ export const WIKI_HOME = WIKI_PREFIX;
 
 /** Whether a URL leads into the wiki (so it can be followed without a page load). */
 export const isWikiUrl = (url: string): boolean =>
-	/^\/wiki(?:[/?#]|$)/.test(url);
+	/^\/wiki(?:[/?#]|$)/.test(url) ||
+	/^\/players\/[^/?#]+\/?(?:[?#]|$)/.test(url);
 
 /**
  * The page filter that finds the pages with a tag. A tag with spaces or quotes is quoted, as the

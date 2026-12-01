@@ -48,6 +48,8 @@ export function Content(props: {
 	compact?: boolean;
 	mapLine?: ComponentChildren;
 	editor?: boolean;
+	/** Leads the infobox (a player's card). */
+	infoboxLead?: ComponentChildren;
 	/** Takes over clicks on links (see MarkupContext.onInternalLink); the wiki itself follows them. */
 	onInternalLink?: MarkupContext["onInternalLink"];
 }) {
@@ -59,6 +61,7 @@ export function Content(props: {
 		mapLine,
 		editor = false,
 		onInternalLink,
+		infoboxLead,
 	} = props;
 	const parsed = useMemo(() => parseBody(body), [body]);
 	const slugs = useMemo(() => linkSlugs(parsed), [parsed]);
@@ -91,6 +94,7 @@ export function Content(props: {
 					onMap={page && onMap ? onMap : null}
 					compact={compact}
 					mapLine={mapLine}
+					lead={infoboxLead}
 					context={context}
 				/>
 				{lead.length > 0 && (

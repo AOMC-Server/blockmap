@@ -17,17 +17,19 @@ const REFRESH_EVERY_MS = 10 * 60 * 1000;
 const REFRESH_BATCH = 20;
 
 export const toPlayer = (
-	r: Pick<PlayerRow, "id" | "uuid" | "name">,
+	r: Pick<PlayerRow, "id" | "uuid" | "name" | "nickname">,
 ): Player => ({
 	id: r.id,
 	uuid: r.uuid,
 	name: r.name,
+	nickname: r.nickname,
 });
 
-const playerColumns = {
+export const playerColumns = {
 	id: players.id,
 	uuid: players.uuid,
 	name: players.name,
+	nickname: players.nickname,
 };
 
 /** The players with the given ids, by id. */

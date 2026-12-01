@@ -370,6 +370,8 @@ export const players = sqliteTable(
 		uuid: text("uuid").notNull().unique(),
 		/** The name as of the last check with Mojang. */
 		name: text("name").notNull(),
+		/** What people call them, in QuickText colours (see shared/src/quicktext.ts); null for none. */
+		nickname: text("nickname"),
 		/** The 8x8 face with the hat layer, as a PNG; null until the skin has been fetched. */
 		head: blob("head", { mode: "buffer" }),
 		/** The skin's texture URL the head was made from, to skip unchanged skins. */

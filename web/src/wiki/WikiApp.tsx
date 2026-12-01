@@ -1,4 +1,5 @@
 import { Empty, ErrorBox, Loading } from "@aomc-server/block-ui";
+import { isPlayerTitle, PLAYER_PREFIX } from "@blockmap/shared/wiki";
 import { useEffect, useLayoutEffect } from "preact/hooks";
 import { LoadFailed, usePageLoad } from "../ui/Page";
 import { ArticleRoute, RevisionRoute } from "./Article";
@@ -8,6 +9,7 @@ import { WikiFrame } from "./Frame";
 import { HistoryRoute } from "./History";
 import { subscribeWiki } from "./live";
 import { WikiDialogs } from "./PageDialogs";
+import { PlayerPageRoute, PlayerRoute } from "./PlayerArticle";
 import { parseWikiRoute, type WikiRoute } from "./route";
 import { installRouter, scrollPageToTop, wikiLocation } from "./router";
 import { AllPages, SpecialRoute } from "./Special";
@@ -52,6 +54,17 @@ function WikiView(props: { route: WikiRoute }) {
 		case "home":
 			return <HomeRoute />;
 		case "page":
+			if (isPlayerTitle(route.slug) && route.oldid === null)
+				return (
+					<PlayerPageRoute
+						key={`player:${route.slug}:${route.uuid ?? ""}:${route.view}`}
+						// Minecraft names have underscores, never spaces: the slug is the name.
+						name={route.slug.slice(PLAYER_PREFIX.length).replaceAll(" ", "_")}
+						uuid={route.uuid}
+						view={route.view}
+						diff={route.diff}
+					/>
+				);
 			if (route.view === "edit")
 				return <EditorRoute key={`edit:${route.slug}`} slug={route.slug} />;
 			if (route.view === "history")
@@ -80,6 +93,8 @@ function WikiView(props: { route: WikiRoute }) {
 					query={route.query}
 				/>
 			);
+		case "player":
+			return <PlayerRoute key={`player:${route.key}`} playerKey={route.key} />;
 		case "unknown":
 			return (
 				<WikiFrame title="Not found">

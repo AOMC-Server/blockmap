@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 import { pageLinkSchema } from "./pageLinks";
+import { nicknameError } from "./quicktext";
 
 /** Most builders one feature can list. */
 export const MAX_BUILDERS = 50;
@@ -11,6 +12,8 @@ export type Player = {
 	uuid: string;
 	/** The name as of the last check with Mojang. */
 	name: string;
+	/** What people call them, in QuickText colours and gradients; null or missing for none. */
+	nickname?: string | null;
 };
 
 const UUID =
@@ -100,13 +103,31 @@ export const createPlayerSchema = z.object({
 	uuid: uuidSchema,
 });
 
-/** Changes to a player: its link to a wiki page. */
+/** Changes to a player: its link to a wiki page, its nickname. Each one is optional. */
 export const updatePlayerSchema = z.object({
-	page: z
-		.nullable(pageLinkSchema)
-		.check(
-			z.describe(
-				"Wiki page the player is about, with a section of it; `null` removes the link",
+	page: z.optional(
+		z
+			.nullable(pageLinkSchema)
+			.check(
+				z.describe(
+					"Wiki page the player is about, with a section of it; `null` removes the link",
+				),
 			),
-		),
+	),
+	nickname: z.optional(
+		z
+			.nullable(
+				z.string().check(
+					z.trim(),
+					z.refine((s) => s === "" || nicknameError(s) === null, {
+						message: "not a valid nickname",
+					}),
+				),
+			)
+			.check(
+				z.describe(
+					"What people call the player, with QuickText colours and gradients (`<red>`, `<gradient #f00 #00f>`, `<rainbow>`); `null` or empty removes it",
+				),
+			),
+	),
 });

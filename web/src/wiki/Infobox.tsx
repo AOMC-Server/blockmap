@@ -3,17 +3,16 @@ import type {
 	WikiLinked,
 	WikiLinkedFeature,
 	WikiLinkedLayer,
-	WikiLinkedPlayer,
 	WikiPage,
 } from "@blockmap/shared/wikiApi";
 import { type ComponentChildren, Fragment } from "preact";
 import { useState } from "preact/hooks";
-import { api, attempt, showNotice } from "../api";
+import { showNotice } from "../api";
 import { featureTitle, pointsOf, TYPE_LABEL } from "../featureInfo";
 import { setLayerPage, updateFeature } from "../layers";
 import { featureMapUrl, playerPageUrl } from "../players";
 import { currentMap } from "../state";
-import { PlayerHead, PlayerLink } from "../ui/PlayerHead";
+import { PlayerHead, playerLabel } from "../ui/PlayerHead";
 import { AppLink } from "./AppLink";
 import type { MarkupContext } from "./context";
 import { wikiWritable } from "./data";
@@ -60,10 +59,13 @@ export function Infobox(props: {
 	compact: boolean;
 	/** Leads the box in the side panel: how many features the page has on the map, and fitting them. */
 	mapLine?: ComponentChildren;
+	/** Comes first (a player's card). */
+	lead?: ComponentChildren;
 	context: MarkupContext;
 }) {
 	const { page, properties, sections, onMap, compact, mapLine, context } =
 		props;
+	const lead = props.lead || null;
 	const picture = pictureOf(properties.image);
 	const rows = Object.entries(properties).filter(
 		([key]) => key !== "image" && key !== "tags",
@@ -72,13 +74,15 @@ export function Infobox(props: {
 	const linked = onMap?.linked.data ?? null;
 	const showLinked =
 		page !== null && onMap !== null && linked !== null && countOf(linked) > 0;
-	if (!picture && rows.length === 0 && !showLinked && !mapLine) return null;
+	if (!picture && rows.length === 0 && !showLinked && !mapLine && !lead)
+		return null;
 
 	return (
 		<aside
 			class={compact ? "wiki-infobox compact" : "wiki-infobox"}
 			aria-label="About this page"
 		>
+			{lead}
 			{picture && (
 				<figure class="wiki-infobox-picture">
 					<img
@@ -117,8 +121,7 @@ export function Infobox(props: {
 	);
 }
 
-const countOf = (l: WikiLinked) =>
-	l.features.length + l.layers.length + l.players.length;
+const countOf = (l: WikiLinked) => l.features.length + l.layers.length;
 
 /** Linked rows shown before "Show all", on a narrow screen (see wiki.css). */
 const ROWS_BEFORE_MORE = 3;
@@ -136,7 +139,7 @@ function OnMapList(props: {
 	const { page, onMap, linked, sections, compact, linkable, context } = props;
 	const [expanded, setExpanded] = useState(false);
 	const groups = groupBySection(
-		[...linked.features, ...linked.layers, ...linked.players],
+		[...linked.features, ...linked.layers],
 		sections.map((s) => s.anchor),
 	);
 	const titled = groups.length > 1;
@@ -151,9 +154,6 @@ function OnMapList(props: {
 		...linked.layers
 			.filter((l) => l.section === group.section)
 			.map((l) => `l${l.id}`),
-		...linked.players
-			.filter((p) => p.section === group.section)
-			.map((p) => `p${p.id}`),
 	]);
 	const collapsed = (key: string) => order.indexOf(key) >= ROWS_BEFORE_MORE;
 	const dimensions = new Set(linked.features.map((f) => f.dimension));
@@ -214,16 +214,6 @@ function OnMapList(props: {
 										collapsed={collapsed(`l${l.id}`)}
 										linkable={linkable}
 										context={context}
-									/>
-								))}
-							{linked.players
-								.filter((p) => p.section === section)
-								.map((p) => (
-									<PlayerRow
-										key={`p${p.id}`}
-										player={p}
-										collapsed={collapsed(`p${p.id}`)}
-										linkable={linkable}
 									/>
 								))}
 						</ul>
@@ -345,10 +335,17 @@ function FeatureRow(props: {
 					{(f.owner || f.builders.length > 0) && (
 						<span class="wiki-linked-heads">
 							{f.owner && (
-								<Head player={f.owner} title={`Owner: ${f.owner.name}`} />
+								<Head
+									player={f.owner}
+									title={`Owner: ${playerLabel(f.owner)}`}
+								/>
 							)}
 							{f.builders.map((b) => (
-								<Head key={b.id} player={b} title={`Builder: ${b.name}`} />
+								<Head
+									key={b.id}
+									player={b}
+									title={`Builder: ${playerLabel(b)}`}
+								/>
 							))}
 						</span>
 					)}
@@ -404,32 +401,6 @@ function LayerRow(props: {
 	);
 }
 
-function PlayerRow(props: {
-	player: WikiLinkedPlayer;
-	collapsed: boolean;
-	linkable: boolean;
-}) {
-	const { player, collapsed, linkable } = props;
-	return (
-		<li
-			class={
-				collapsed ? "wiki-linked-row wiki-linked-collapsed" : "wiki-linked-row"
-			}
-		>
-			<div class="wiki-linked-line">
-				<span class="wiki-linked-type">Player</span>
-				<PlayerLink player={player} />
-				{linkable && (
-					<UnlinkButton
-						label={player.name}
-						onClick={() => void unlinkPlayer(player)}
-					/>
-				)}
-			</div>
-		</li>
-	);
-}
-
 /** Takes the page link off a feature. A feature has no popup text while it is linked, so it shows none after. */
 async function unlinkFeature(f: WikiLinkedFeature) {
 	if (!confirm(`Remove the link to this page from “${featureTitle(f)}”?`))
@@ -450,16 +421,4 @@ async function unlinkLayer(layer: WikiLinkedLayer) {
 	const res = await setLayerPage(layer.id, null);
 	if (res.saved) reloadWiki();
 	else if (res.pageIssue) showNotice(res.pageIssue, "error");
-}
-
-async function unlinkPlayer(player: WikiLinkedPlayer) {
-	if (!confirm(`Remove the link to this page from ${player.name}?`)) return;
-	const res = await attempt(() =>
-		api.api.players[":id"].$patch({
-			param: { id: String(player.id) },
-			json: { page: null },
-		}),
-	);
-	if (res.ok) reloadWiki();
-	else showNotice(res.error, "error");
 }

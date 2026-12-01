@@ -11,6 +11,10 @@ export const lookupHeadUrl = (uuid: string) =>
 export const playerPageUrl = (player: { id: number }) =>
 	`/players/${player.id}`;
 
+/** The player of /players/<id or UUID>. */
+export const playerKeyFromPath = (path: string) =>
+	/^\/players\/([^/]+)\/?$/.exec(path)?.[1] ?? null;
+
 /** The map at a feature of a player's page; the map fits the view to it and opens its popup. */
 export function featureMapUrl(f: {
 	id: number;

@@ -2,6 +2,8 @@ import { ErrorBox, Field, Loading, Segmented } from "@aomc-server/block-ui";
 import { formatTime } from "@aomc-server/block-ui/format";
 import { useDebounced } from "@aomc-server/block-ui/hooks";
 import {
+	isPlayerTitle,
+	PLAYER_PREFIX,
 	parseBody,
 	slugOf,
 	titleError,
@@ -212,6 +214,8 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 	const finished = useRef(false);
 	const listId = useId();
 	const hintId = useId();
+	// A player's page is titled with their name, which the server keeps.
+	const playerPage = page !== null && isPlayerTitle(page.title);
 
 	// The source grows with its text, so the page scrolls rather than a box inside it.
 	useLayoutEffect(() => {
@@ -225,7 +229,9 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 	}, [text, shown]);
 	const tick = wikiTick.value;
 
-	const problem = titleError(title.trim());
+	const problem = titleError(title.trim(), {
+		player: page !== null && isPlayerTitle(page.title) && title === page.title,
+	});
 	const dirty = title !== baseTitle || body !== baseBody || comment !== "";
 	const form: FormState = { slug, title, body, comment, base, dirty };
 	const latestForm = useRef(form);
@@ -540,7 +546,13 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 
 	return (
 		<WikiFrame
-			title={isNew ? `New page: ${baseTitle}` : `Edit ${page.title}`}
+			title={
+				isNew
+					? `New page: ${baseTitle}`
+					: playerPage
+						? `Edit ${page.title.slice(PLAYER_PREFIX.length)}'s page`
+						: `Edit ${page.title}`
+			}
 			article={{ slug, view: "edit", page }}
 			wide
 		>
@@ -646,7 +658,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 					</p>
 				)}
 
-				<section class="editor-section" aria-label="Title">
+				<section class="editor-section" aria-label="Title" hidden={playerPage}>
 					<Field
 						label="Title"
 						hint={

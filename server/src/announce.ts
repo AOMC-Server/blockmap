@@ -31,6 +31,12 @@ export function announcePage(c: Ctx, change: WikiEvent) {
 		announceLayers(c, id);
 }
 
+/** Tells followers that a player's name or nickname changed: every dimension's popups show them. */
+export function announcePlayer(c: Ctx) {
+	for (const d of c.var.db.select({ id: dimensions.id }).from(dimensions).all())
+		announceLayers(c, d.id);
+}
+
 /** Tells followers that a dimension's upload log changed. */
 export function announceUploads(c: Ctx, dimensionId: number | null) {
 	if (dimensionId !== null) c.var.svc.events.emit("revisions", dimensionId, {});

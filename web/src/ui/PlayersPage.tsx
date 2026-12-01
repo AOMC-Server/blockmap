@@ -6,7 +6,7 @@ import { playerPageUrl } from "../players";
 import { canEditMap, user } from "../state";
 import { NewPlayerDialog } from "./NewPlayerDialog";
 import { LoadFailed, Page, usePageLoad } from "./Page";
-import { PlayerHead } from "./PlayerHead";
+import { PlayerHead, PlayerName } from "./PlayerHead";
 
 type SortKey = "name" | "owned" | "built";
 
@@ -156,7 +156,7 @@ export function PlayersPage() {
 											<td>
 												<a class="player-name" href={playerPageUrl(p)}>
 													<PlayerHead player={p} size={24} />
-													<span class="player-label">{p.name}</span>
+													<PlayerName player={p} class="player-label" />
 												</a>
 											</td>
 											<CountCell n={p.owned} />

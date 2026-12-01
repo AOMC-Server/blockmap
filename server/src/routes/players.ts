@@ -9,8 +9,10 @@ import {
 	playerSearchQuerySchema,
 	updatePlayerSchema,
 } from "@blockmap/shared";
+import { playerTitle, slugOf } from "@blockmap/shared/wiki";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { announcePage, announcePlayer } from "../announce";
 import { requireUser, userOf } from "../auth/session";
 import type { Db } from "../db/client";
 import {
@@ -20,6 +22,7 @@ import {
 	features,
 	layerMembers,
 	layers,
+	pageRevisions,
 	players,
 	users,
 } from "../db/schema";
@@ -31,7 +34,16 @@ import {
 	MojangUnavailable,
 } from "../mojang";
 import { doc } from "../openapi";
-import { missingPageIssue, pageLinksOf, storedLinkOf } from "../pages";
+import {
+	createPage,
+	findPageBySlug,
+	insertPageRevision,
+	missingPageIssue,
+	pageEvent,
+	pageLinksOf,
+	type SaveResult,
+	storedLinkOf,
+} from "../pages";
 import {
 	type Actor,
 	canEdit,
@@ -129,10 +141,25 @@ function centerOf(type: string, geometry: unknown): Point {
 }
 
 /** Finds a player by id, or by UUID (with or without dashes). */
+/** A player named by id, UUID, or `name:<name>` (its current name, any case). */
 const playerKey = (key: string) =>
 	isUuid(key)
 		? eq(players.uuid, normalizeUuid(key))
-		: eq(players.id, parseId(key));
+		: /^name:/i.test(key)
+			? sql`lower(${players.name}) = ${key.slice(5).toLowerCase()}`
+			: eq(players.id, parseId(key));
+
+/** The first sentence of a player's new page. */
+const introduction = (name: string) =>
+	`${name.replace(/_/g, "\\_")} is a player on the map.`;
+
+/** The text of a page revision. */
+const pageBody = (db: Pick<Db, "select">, revisionId: number) =>
+	db
+		.select({ body: pageRevisions.body })
+		.from(pageRevisions)
+		.where(eq(pageRevisions.id, revisionId))
+		.get()?.body ?? "";
 
 const lookupError = (err: unknown) => {
 	if (err instanceof MojangUnavailable)
@@ -162,10 +189,16 @@ export function playerRoutes(mojang: Mojang) {
 						? undefined
 						: or(
 								sql`${players.name} LIKE ${pattern} ESCAPE '\\'`,
+								sql`${players.nickname} LIKE ${pattern} ESCAPE '\\'`,
 								isUuid(q) ? eq(players.uuid, normalizeUuid(q)) : undefined,
 							);
 				const query = db
-					.select({ id: players.id, uuid: players.uuid, name: players.name })
+					.select({
+						id: players.id,
+						uuid: players.uuid,
+						name: players.name,
+						nickname: players.nickname,
+					})
 					.from(players)
 					.where(where)
 					// Names that start with what was typed first.
@@ -180,7 +213,12 @@ export function playerRoutes(mojang: Mojang) {
 						.where(where)
 						.get()?.n ?? 0;
 				const layerIds = visibleLayerIds(db, user, role);
-				let rows: { id: number; uuid: string; name: string }[];
+				let rows: {
+					id: number;
+					uuid: string;
+					name: string;
+					nickname: string | null;
+				}[];
 				let counts: ReturnType<typeof attributionCounts>;
 				if (sort === "name") {
 					rows = query.limit(limit).all();
@@ -252,7 +290,12 @@ export function playerRoutes(mojang: Mojang) {
 						404,
 					);
 				const existing = db
-					.select({ id: players.id, uuid: players.uuid, name: players.name })
+					.select({
+						id: players.id,
+						uuid: players.uuid,
+						name: players.name,
+						nickname: players.nickname,
+					})
 					.from(players)
 					.where(eq(players.uuid, profile.uuid))
 					.get();
@@ -356,6 +399,7 @@ export function playerRoutes(mojang: Mojang) {
 						id: players.id,
 						uuid: players.uuid,
 						name: players.name,
+						nickname: players.nickname,
 						createdAt: players.createdAt,
 						checkedAt: players.checkedAt,
 						pageId: players.pageId,
@@ -530,7 +574,7 @@ export function playerRoutes(mojang: Mojang) {
 				tag: "Players",
 				summary: "Update a player",
 				description:
-					"Anyone who may edit. Links the player to a wiki page (`page`: its title or slug, and optionally a section of it); `null` removes the link. Answers the player with its `page`. 400 if there is no such live page, 404 if there is no such player. The player is named by id or UUID, as `GET /api/players/{id}` takes it.",
+					"Anyone who may edit. Sets the player's `nickname` (QuickText colours and gradients; `null` or empty removes it), and links the player to a wiki page (`page`: its title or slug, and optionally a section of it; `null` removes the link). Leaving a field out keeps it. Answers the player with its `page`. 400 if there is no such live page, 404 if there is no such player. The player is named by id or UUID, as `GET /api/players/{id}` takes it.",
 				params: { id: "Player id or UUID" },
 				fails: [400, 403, 404, 429],
 				login: true,
@@ -546,21 +590,31 @@ export function playerRoutes(mojang: Mojang) {
 					.where(playerKey(c.req.param("id")))
 					.get();
 				if (!row) return c.json({ error: "not found" }, 404);
-				const link = storedLinkOf(db, c.req.valid("json").page);
-				if ("unknownPage" in link)
-					return c.json(
-						{
-							error: "invalid request",
-							issues: [missingPageIssue(link.unknownPage)],
-						},
-						400,
-					);
-				db.update(players).set(link).where(eq(players.id, row.id)).run();
+				const body = c.req.valid("json");
+				const changes: Partial<typeof players.$inferInsert> = {};
+				if (body.page !== undefined) {
+					const link = storedLinkOf(db, body.page);
+					if ("unknownPage" in link)
+						return c.json(
+							{
+								error: "invalid request",
+								issues: [missingPageIssue(link.unknownPage)],
+							},
+							400,
+						);
+					Object.assign(changes, link);
+				}
+				if (body.nickname !== undefined)
+					changes.nickname = body.nickname ? body.nickname : null;
+				if (Object.keys(changes).length > 0)
+					db.update(players).set(changes).where(eq(players.id, row.id)).run();
+				if (body.nickname !== undefined) announcePlayer(c);
 				const fresh = db
 					.select({
 						id: players.id,
 						uuid: players.uuid,
 						name: players.name,
+						nickname: players.nickname,
 						pageId: players.pageId,
 						pageSection: players.pageSection,
 					})
@@ -571,6 +625,88 @@ export function playerRoutes(mojang: Mojang) {
 				return c.json({
 					player: { ...toPlayer(fresh), page: pageLinksOf(db, [fresh])(fresh) },
 				});
+			},
+		)
+		.post(
+			"/:id/page",
+			doc({
+				tag: "Players",
+				summary: "Start a player's wiki page",
+				description:
+					"Anyone who may edit; a token needs the `wiki` scope. A player's page is titled `Player:<name>`, a title no other page may take. Makes it (with a first sentence) and links it to the player, or answers the page the player already has. A page with the title that is another player's (who has since changed their name) is moved to that player's current name first. Answers `{slug}`, 201 when it was made.",
+				params: { id: "Player id, UUID or name:<name>" },
+				fails: [403, 404, 409, 429],
+				login: true,
+			}),
+			requireUser,
+			(c) => {
+				const { db, role } = c.var;
+				const user = userOf(c);
+				if (!canEdit(role)) return c.json({ error: "forbidden" }, 403);
+				const player = db
+					.select()
+					.from(players)
+					.where(playerKey(c.req.param("id")))
+					.get();
+				if (!player) return c.json({ error: "not found" }, 404);
+				const existing = pageLinksOf(db, [player])(player);
+				if (existing && !existing.deleted)
+					return c.json({ slug: existing.slug }, 200);
+
+				const title = playerTitle(player.name);
+				const events: SaveResult[] = [];
+				const out = db.transaction((tx) => {
+					const holder = findPageBySlug(tx, slugOf(title));
+					if (holder && !holder.row.deleted && holder.redirectedFrom === null) {
+						const owner = tx
+							.select({ id: players.id, name: players.name })
+							.from(players)
+							.where(eq(players.pageId, holder.row.pageId))
+							.get();
+						if (!owner || owner.id === player.id) {
+							// Nobody's page yet, or this player's: it becomes theirs.
+							tx.update(players)
+								.set({ pageId: holder.row.pageId, pageSection: null })
+								.where(eq(players.id, player.id))
+								.run();
+							return { status: 200, slug: holder.row.slug } as const;
+						}
+						// Another player's page, under the name they had: it follows them.
+						const moved = insertPageRevision(tx, holder.row.pageId, user.id, {
+							title: playerTitle(owner.name),
+							body: pageBody(tx, holder.row.revisionId),
+							comment: `${owner.name}'s page follows their new name; “${title}” is now ${player.name}'s`,
+							player: true,
+						});
+						if (!moved.ok)
+							return { status: 409, slug: holder.row.slug } as const;
+						events.push(moved);
+					}
+					const created = createPage(tx, user.id, {
+						title,
+						body: introduction(player.name),
+						comment: "",
+						player: true,
+					});
+					if (!created.ok)
+						return {
+							status: 409,
+							slug: "slug" in created ? created.slug : title,
+						} as const;
+					events.push(created);
+					tx.update(players)
+						.set({ pageId: created.pageId, pageSection: null })
+						.where(eq(players.id, player.id))
+						.run();
+					return { status: 201, slug: created.slug } as const;
+				});
+				for (const e of events) if (e.ok) announcePage(c, pageEvent(e));
+				if (out.status === 409)
+					return c.json(
+						{ error: "the page title is taken", slug: out.slug },
+						409,
+					);
+				return c.json({ slug: out.slug }, out.status);
 			},
 		)
 		.get(
@@ -629,7 +765,12 @@ export function playerRoutes(mojang: Mojang) {
 					return c.json(lookupError(err), 502);
 				}
 				const fresh = db
-					.select({ id: players.id, uuid: players.uuid, name: players.name })
+					.select({
+						id: players.id,
+						uuid: players.uuid,
+						name: players.name,
+						nickname: players.nickname,
+					})
 					.from(players)
 					.where(eq(players.id, row.id))
 					.get();

@@ -4,8 +4,25 @@ const FORBIDDEN = /[[\]|#/]/;
 const CONTROL = /\p{Cc}/u;
 const SPECIAL = /^special:/i;
 
-/** Why a title can't be used, or null if it can. Callers trim first. */
-export function titleError(title: string): string | null {
+/** Titles of players' pages: `Player:<name>`. Only a player's own page has one. */
+export const PLAYER_PREFIX = "Player:";
+const PLAYER = /^player:/i;
+
+/** Whether a title is in the players' namespace. */
+export const isPlayerTitle = (title: string): boolean =>
+	PLAYER.test(normalizeTitle(title));
+
+/** The title of a player's page. */
+export const playerTitle = (name: string): string => `${PLAYER_PREFIX}${name}`;
+
+/**
+ * Why a title can't be used, or null if it can. Callers trim first. `player` allows a title in the
+ * players' namespace, which only the server gives (a player's own page).
+ */
+export function titleError(
+	title: string,
+	opts: { player?: boolean } = {},
+): string | null {
 	if (title.trim() === "") return "The title is empty.";
 	if (title !== title.trim()) {
 		return "The title has spaces at the start or end.";
@@ -21,6 +38,9 @@ export function titleError(title: string): string | null {
 	}
 	if (SPECIAL.test(normalizeTitle(title))) {
 		return "Titles starting with “Special:” are reserved.";
+	}
+	if (!opts.player && isPlayerTitle(title)) {
+		return "Titles starting with “Player:” are players' own pages: open the player to write theirs.";
 	}
 	return null;
 }

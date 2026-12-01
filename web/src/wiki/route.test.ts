@@ -3,6 +3,7 @@ import {
 	isWikiUrl,
 	pageHref,
 	parseWikiRoute,
+	playerHref,
 	specialHref,
 	tagFilter,
 } from "./route";
@@ -15,8 +16,27 @@ describe("parseWikiRoute", () => {
 
 	test("paths outside the wiki", () => {
 		expect(parseWikiRoute("/wikipedia", "")).toBeNull();
-		expect(parseWikiRoute("/players/3", "")).toBeNull();
 		expect(parseWikiRoute("/", "")).toBeNull();
+	});
+
+	test("a player, and a player's page with the UUID that keeps it theirs", () => {
+		expect(parseWikiRoute("/players/3", "")).toEqual({
+			kind: "player",
+			key: "3",
+		});
+		expect(
+			parseWikiRoute(
+				"/wiki/Player:Omil",
+				"?uuid=91ceb56f-4c48-4e21-b865-2b07d316950d",
+			),
+		).toMatchObject({
+			kind: "page",
+			slug: "Player:Omil",
+			uuid: "91ceb56f-4c48-4e21-b865-2b07d316950d",
+		});
+		expect(playerHref({ name: "Omil", uuid: "u-1" }, "edit")).toBe(
+			"/wiki/Player:Omil/edit?uuid=u-1",
+		);
 	});
 
 	test("a page, in its three views", () => {
@@ -26,6 +46,7 @@ describe("parseWikiRoute", () => {
 			view: "view",
 			oldid: null,
 			diff: null,
+			uuid: null,
 		});
 		expect(parseWikiRoute("/wiki/Iron_farm/edit", "")).toMatchObject({
 			kind: "page",
@@ -134,7 +155,8 @@ describe("links", () => {
 		expect(isWikiUrl("/wiki/Iron_farm#x")).toBe(true);
 		expect(isWikiUrl("/wiki?x=1")).toBe(true);
 		expect(isWikiUrl("/wikipedia")).toBe(false);
-		expect(isWikiUrl("/players/1")).toBe(false);
+		expect(isWikiUrl("/players/1")).toBe(true);
+		expect(isWikiUrl("/players")).toBe(false);
 		expect(isWikiUrl("https://example.com/wiki")).toBe(false);
 	});
 

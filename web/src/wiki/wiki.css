@@ -1389,3 +1389,88 @@ span.wiki-directive-error {
 	margin: 0;
 	padding: 0 4px;
 }
+
+/* A player's card, leading the infobox of their page. */
+.wiki-player {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.wiki-player-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.page-root .wiki-player-head p {
+	margin: 0;
+}
+
+.wiki-player-name {
+	font-family: var(--display);
+	font-size: calc(var(--display-size) * 1.05);
+	font-weight: var(--display-weight);
+	overflow-wrap: anywhere;
+}
+
+.page-root .wiki-player-uuid {
+	text-align: left;
+	cursor: copy;
+}
+
+.page-root .wiki-player .wiki-player-uuid code {
+	font-size: 11px;
+	word-break: break-all;
+}
+
+.page-root .wiki-player-unlink {
+	align-self: flex-start;
+	font-size: 12px;
+	color: var(--faint);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+/* What the map knows of a player, after their text: builds, changes of owner. */
+.wiki-player-sections {
+	display: flow-root;
+	clear: both;
+	margin-top: 24px;
+}
+
+.wiki-player-sections > section + section {
+	margin-top: 24px;
+}
+
+.wiki-generated-title {
+	margin: 0 0 12px;
+	padding-bottom: 6px;
+	border-bottom: 2px solid var(--s3);
+}
+
+/* A nickname is drawn in its own colours; a faint shadow keeps light ones readable. */
+.player-nick {
+	text-shadow: 1px 1px 0 color-mix(in srgb, #000 35%, transparent);
+}
+
+.wiki-nickname {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px;
+	background: var(--s1);
+	border-radius: var(--radius-sm);
+}
+
+.page-root .wiki-nickname .hint {
+	margin: 0;
+}
+
+.page-root .wiki-nickname-preview {
+	margin: 0;
+	padding: 6px 8px;
+	font-weight: 600;
+	background: var(--well);
+	border-radius: var(--radius-sm);
+}
