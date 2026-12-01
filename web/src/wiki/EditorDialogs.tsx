@@ -1,7 +1,7 @@
-import { Field, Modal } from "@aomc-server/block-ui";
+import { Field, Modal, Segmented } from "@aomc-server/block-ui";
 import { plainText, slugOf } from "@blockmap/shared/wiki";
 import { useState } from "preact/hooks";
-import { libraryPicturePath } from "./blocks";
+import { libraryPicturePath, type PictureLook } from "./blocks";
 import { libraryImageSrc } from "./links";
 import { usePageSearch } from "./pageSearch";
 import "./editor.css";
@@ -145,15 +145,16 @@ export function WikiLinkDialog(props: {
  * shows, for people who can't see it. The preview is the picture as the page will show it.
  */
 export function ImageDialog(props: {
-	onInsert: (url: string, alt: string) => void;
+	onInsert: (url: string, alt: string, look: PictureLook) => void;
 	onClose: () => void;
 }) {
 	const [path, setPath] = useState("");
 	const [alt, setAlt] = useState("");
+	const [look, setLook] = useState<PictureLook>({});
 	const url = libraryPicturePath(path);
 	const src = url === null ? null : libraryImageSrc(url, location.origin);
 	const insert = () => {
-		if (url !== null) props.onInsert(url, alt);
+		if (url !== null) props.onInsert(url, alt, look);
 	};
 	return (
 		<Modal
@@ -226,7 +227,77 @@ export function ImageDialog(props: {
 						onInput={(e) => setAlt(e.currentTarget.value)}
 					/>
 				</Field>
+				<PictureLookFields look={look} onChange={setLook} />
 			</form>
 		</Modal>
+	);
+}
+
+const SIZES = ["", "75%", "50%", "33%", "240px"] as const;
+const SIZE_NAMES: Record<(typeof SIZES)[number], string> = {
+	"": "Natural",
+	"75%": "Large",
+	"50%": "Half",
+	"33%": "Third",
+	"240px": "Small",
+};
+const PLACES = ["", "left", "right", "center"] as const;
+const PLACE_NAMES: Record<(typeof PLACES)[number], string> = {
+	"": "Own line",
+	left: "Left",
+	right: "Right",
+	center: "Centred",
+};
+
+/** Size, place and caption of a picture (or a map picture). */
+export function PictureLookFields(props: {
+	look: PictureLook;
+	onChange: (look: PictureLook) => void;
+}) {
+	const { look } = props;
+	const size = (SIZES as readonly string[]).includes(look.width ?? "")
+		? (look.width ?? "")
+		: "";
+	return (
+		<div class="picture-look">
+			<Field label="Size">
+				<Segmented
+					label="Size"
+					options={SIZES}
+					names={SIZE_NAMES}
+					value={size as (typeof SIZES)[number]}
+					small
+					onChange={(width) =>
+						props.onChange({ ...look, width: width || undefined })
+					}
+				/>
+			</Field>
+			<Field
+				label="Place"
+				hint="Left and right let the text run beside it; on a phone it takes the whole width."
+			>
+				<Segmented
+					label="Place"
+					options={PLACES}
+					names={PLACE_NAMES}
+					value={look.align ?? ""}
+					small
+					onChange={(align) =>
+						props.onChange({ ...look, align: align || undefined })
+					}
+				/>
+			</Field>
+			<Field label="Caption (optional)">
+				<input
+					type="text"
+					value={look.caption ?? ""}
+					maxLength={200}
+					autocomplete="off"
+					onInput={(e) =>
+						props.onChange({ ...look, caption: e.currentTarget.value })
+					}
+				/>
+			</Field>
+		</div>
 	);
 }

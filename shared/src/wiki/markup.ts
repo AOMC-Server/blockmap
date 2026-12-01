@@ -47,6 +47,60 @@ declare module "mdast" {
 		/** The section anchor. */
 		id?: string;
 	}
+	interface ImageData {
+		/** From `{width=… align=…}` right after the image. */
+		picture?: PictureOptions;
+	}
+}
+
+/** How a picture is shown: `![alt](src "caption"){width=300 align=right}`. */
+export type PictureOptions = {
+	/** A CSS width: pixels (`300px`) or a share of the column (`50%`). */
+	width?: string;
+	align?: "left" | "right" | "center";
+};
+
+const PICTURE_ATTRS = /^\{([^{}\n]*)\}/;
+const ATTR = /([a-z]+)=(?:"([^"]*)"|([^\s"}]+))/g;
+
+/** The options in the text of a `{…}` after an image; null when it isn't one (then it stays text). */
+export function pictureOptions(inner: string): PictureOptions | null {
+	const out: PictureOptions = {};
+	let rest = inner;
+	for (const m of inner.matchAll(ATTR)) {
+		const key = m[1];
+		const value = (m[2] ?? m[3] ?? "").trim();
+		rest = rest.replace(m[0], "");
+		if (key === "width") {
+			const w = /^(\d{1,4})(px|%)?$/.exec(value);
+			if (!w) return null;
+			const n = Number(w[1]);
+			out.width =
+				w[2] === "%" ? `${Math.min(n, 100)}%` : `${Math.min(n, 2000)}px`;
+		} else if (key === "align") {
+			if (value !== "left" && value !== "right" && value !== "center")
+				return null;
+			out.align = value;
+		} else return null;
+	}
+	return rest.trim() === "" ? out : null;
+}
+
+/** Reads `{…}` options written right after images, and takes them out of the text. */
+function pictureAttributes(parent: Parent) {
+	const children = parent.children as RootContent[];
+	for (let i = 0; i < children.length; i++) {
+		const child = children[i]!;
+		if ("children" in child) pictureAttributes(child);
+		const next = children[i + 1];
+		if (child.type !== "image" || next?.type !== "text") continue;
+		const m = PICTURE_ATTRS.exec(next.value);
+		const options = m ? pictureOptions(m[1]!) : null;
+		if (!m || !options) continue;
+		child.data = { ...child.data, picture: options };
+		next.value = next.value.slice(m[0].length);
+		if (next.value === "") children.splice(i + 1, 1);
+	}
 }
 
 export type Section = { anchor: string; title: string; depth: number };
@@ -271,6 +325,7 @@ function parseTree(source: string): Root {
 		mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown()],
 	});
 	literalProse(tree, source);
+	pictureAttributes(tree);
 	linkify(tree);
 	return tree;
 }
@@ -343,7 +398,7 @@ export function parseBody(body: string): ParsedBody {
 	let summary = "";
 	for (const node of tree.children) {
 		if (node.type === "heading") break;
-		if (node.type === "paragraph") {
+		if (isProseParagraph(node)) {
 			summary = slice(source, node);
 			break;
 		}
@@ -380,9 +435,25 @@ export function sectionSummary(body: string, anchor: string): string {
 	if (heading?.type !== "heading") return "";
 	for (const node of nodes.slice(at + 1)) {
 		if (node.type === "heading" && node.depth <= heading.depth) break;
-		if (node.type === "paragraph") return slice(source, node);
+		if (isProseParagraph(node)) return slice(source, node);
 	}
 	return "";
+}
+
+/** A paragraph with words in it: a summary is never one that is only pictures. */
+function isProseParagraph(node: RootContent): boolean {
+	if (node.type !== "paragraph") return false;
+	let words = false;
+	const visit = (n: Nodes) => {
+		if (words || n.type === "image" || n.type === "imageReference") return;
+		if (n.type === "text" || n.type === "inlineCode") {
+			if (n.value.trim() !== "") words = true;
+			return;
+		}
+		if ("children" in n) for (const c of n.children as Nodes[]) visit(c);
+	};
+	visit(node);
+	return words;
 }
 
 /** A snippet of markdown as one line of plain text. Wiki links become their labels. */

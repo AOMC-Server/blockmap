@@ -36,7 +36,9 @@ describe("directive metadata", () => {
 		"%s has an example that is the directive it names, in a form it takes",
 		(_, def) => {
 			expect(def.example.trim()).not.toBe("");
-			const nodes = parseBody(def.example).tree.children;
+			const nodes = parseBody(def.example).tree.children.flatMap((n) =>
+				n.type === "paragraph" ? n.children : [n],
+			);
 			const directive = nodes.find(
 				(n) =>
 					n.type === "leafDirective" ||
@@ -63,7 +65,11 @@ describe("directive metadata", () => {
 				expect(attribute.name.trim()).not.toBe("");
 				expect(attribute.description.trim()).not.toBe("");
 			}
-			const example = parseBody(def.example).tree.children[0];
+			const top = parseBody(def.example).tree.children[0];
+			const example =
+				top?.type === "paragraph"
+					? top.children.find((c) => c.type === "textDirective")
+					: top;
 			const written =
 				example && "attributes" in example ? (example.attributes ?? {}) : {};
 			const documented = new Set(def.attributes.map((a) => a.name));

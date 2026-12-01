@@ -36,7 +36,15 @@ export type DataBlock =
 			sort: DirectiveColumn;
 	  }
 	| { name: "pages"; filter: string; sort: "title" | "updated" }
-	| { name: "map"; filter: string };
+	| ({
+			name: "map";
+			filter: string;
+			/** Two corners, `x1,z1,x2,z2`; empty: framed on the features. */
+			area: string;
+			dimension: string;
+			caption: string;
+	  } & PictureLook)
+	| { name: "count"; of: "features" | "pages"; filter: string };
 
 export const DATA_BLOCK_DEFAULTS = {
 	features: {
@@ -63,11 +71,36 @@ export function dataBlockAttributes(block: DataBlock): Record<string, string> {
 	}
 	if (block.name === "pages" && block.sort !== DATA_BLOCK_DEFAULTS.pages.sort)
 		attrs.sort = block.sort;
+	if (block.name === "map") {
+		if (block.dimension) attrs.dimension = block.dimension;
+		if (block.area.trim()) attrs.area = block.area.replace(/\s+/g, "");
+		if (block.width) attrs.width = block.width;
+		if (block.align) attrs.align = block.align;
+	}
+	if (block.name === "count" && block.of === "pages")
+		return { of: "pages", ...attrs };
 	return attrs;
 }
 
-export const dataBlockSource = (block: DataBlock): string =>
-	leafSource(block.name, dataBlockAttributes(block));
+/** The source of a data block: a leaf block, or a `:count` that sits in the text. */
+export function dataBlockSource(block: DataBlock): string {
+	const attrs = dataBlockAttributes(block);
+	// A bare `:count` would be read as prose, so it always has its braces.
+	if (block.name === "count") {
+		const text = leafSource("count", attrs).slice(1);
+		return text === ":count" ? ":count{}" : text;
+	}
+	if (block.name === "map" && block.caption.trim())
+		return leafSource("map", attrs).replace(
+			/^::map/,
+			`::map[${oneLine(block.caption)}]`,
+		);
+	return leafSource(block.name, attrs);
+}
+
+/** Text for a label or caption: one line, no brackets. */
+const oneLine = (text: string) =>
+	text.replace(/[[\]]/g, "").replace(/\s+/g, " ").trim();
 
 /** Columns in the order the table shows them, whichever order they were ticked in. */
 export function orderColumns(
@@ -116,6 +149,30 @@ function safeDecode(text: string): string {
 	}
 }
 
-/** `![alt](url)`, with the alt text kept to one line and free of brackets. */
-export const pictureSource = (url: string, alt: string): string =>
-	`![${alt.replace(/[[\]]/g, "").replace(/\s+/g, " ").trim()}](${url})`;
+/** How a picture is shown: its width (`300px`, `50%`) and where it goes. */
+export type PictureLook = {
+	width?: string;
+	align?: "" | "left" | "right" | "center";
+	caption?: string;
+};
+
+/**
+ * `![alt](url "caption"){width=… align=…}`, with the alt text kept to one line and free of
+ * brackets. The caption and the options are left out when not given.
+ */
+export function pictureSource(
+	url: string,
+	alt: string,
+	look: PictureLook = {},
+): string {
+	const caption = look.caption
+		? oneLine(look.caption).replaceAll('"', "”")
+		: "";
+	const options = [
+		look.width ? `width=${look.width}` : "",
+		look.align ? `align=${look.align}` : "",
+	].filter((o) => o !== "");
+	return `![${oneLine(alt)}](${url}${caption ? ` "${caption}"` : ""})${
+		options.length > 0 ? `{${options.join(" ")}}` : ""
+	}`;
+}

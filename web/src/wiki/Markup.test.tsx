@@ -161,9 +161,28 @@ describe("links", () => {
 });
 
 describe("images", () => {
-	test("library images load", () => {
+	test("a picture on its own is a figure, its title the caption", () => {
 		expect(render("![Spawn](/files/img/spawn.png)")).toBe(
-			'<p><img class="wiki-image" src="/files/img/spawn.png" alt="Spawn" loading="lazy"></p>',
+			'<figure class="wiki-figure align-none"><img class="wiki-figure-image" src="/files/img/spawn.png" alt="Spawn" loading="lazy"></figure>',
+		);
+		expect(
+			render(
+				'![Spawn](/files/img/spawn.png "The plaza"){width=300 align=right}',
+			),
+		).toBe(
+			'<figure class="wiki-figure align-right" style="width:300px"><img class="wiki-figure-image" src="/files/img/spawn.png" alt="Spawn" loading="lazy"><figcaption>The plaza</figcaption></figure>',
+		);
+	});
+
+	test("a picture in a sentence stays in it, sized", () => {
+		expect(render("See ![a](/files/a.png){width=50%} here")).toBe(
+			'<p>See <img class="wiki-image" src="/files/a.png" alt="a" loading="lazy" style="width:50%"> here</p>',
+		);
+	});
+
+	test("options that aren't known stay text", () => {
+		expect(render("![a](/files/a.png){height=3}")).toBe(
+			'<p><img class="wiki-image" src="/files/a.png" alt="a" loading="lazy">{height=3}</p>',
 		);
 	});
 

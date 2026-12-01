@@ -45,6 +45,14 @@ const FORMATTING: { source: string; note?: string }[] = [
 		source: "[[Spawn Plaza#Overview]]",
 		note: "A link to a heading of a page.",
 	},
+	{
+		source: '![Alt text](/files/pic.png "Caption"){width=240 align=right}',
+		note: "A picture from the file library, with a caption, 240 pixels wide, on the right.",
+	},
+	{
+		source: ':count{of="pages"}',
+		note: "A number that stays up to date. See Count below.",
+	},
 	{ source: "- one\n- two", note: "A bulleted list." },
 	{ source: "1. first\n2. second", note: "A numbered list." },
 	{ source: "- [x] done\n- [ ] to do", note: "A task list." },
@@ -136,8 +144,11 @@ function Basics() {
 				<li>
 					<strong>Pictures.</strong>{" "}
 					<code>![What it shows](/files/folder/picture.png)</code> shows a
-					picture from the file library. Pictures from other websites are not
-					loaded.
+					picture from the file library. Text in quotes after the address is its
+					caption, and <code>{"{width=50% align=right}"}</code> after it sizes
+					it (pixels or a share of the column) and places it (left, right or
+					center; the text runs beside left and right). The Picture button sets
+					all of these. Pictures from other websites are not loaded.
 				</li>
 				<li>
 					<strong>Unsaved text</strong> is kept in this browser until you save

@@ -153,23 +153,69 @@ function renderLink(
 	}
 }
 
+type Picture = {
+	width?: string;
+	align?: "left" | "right" | "center";
+};
+
 function renderImage(
 	url: string,
 	alt: string | null | undefined,
 	title: string | null | undefined,
 	state: RenderState,
+	picture?: Picture,
 ): ComponentChildren {
 	const src = libraryImageSrc(url, state.origin);
 	if (src === null) return alt ?? "";
 	return (
 		<img
-			class="wiki-image"
+			class={
+				picture?.align ? `wiki-image align-${picture.align}` : "wiki-image"
+			}
 			src={src}
 			alt={alt ?? ""}
 			title={title ?? undefined}
 			loading="lazy"
+			style={picture?.width ? { width: picture.width } : undefined}
 		/>
 	);
+}
+
+/**
+ * A paragraph that is one picture: shown as a figure, with its title as the caption, sized and
+ * placed as its options say.
+ */
+function renderFigure(
+	node: NodeOf<"image">,
+	state: RenderState,
+): ComponentChildren {
+	const src = libraryImageSrc(node.url, state.origin);
+	if (src === null) return <p>{node.alt ?? ""}</p>;
+	const picture = node.data?.picture;
+	const align = picture?.align ?? "none";
+	return (
+		<figure
+			class={`wiki-figure align-${align}`}
+			style={picture?.width ? { width: picture.width } : undefined}
+		>
+			<img
+				class="wiki-figure-image"
+				src={src}
+				alt={node.alt ?? ""}
+				loading="lazy"
+			/>
+			{node.title && <figcaption>{node.title}</figcaption>}
+		</figure>
+	);
+}
+
+/** The picture a paragraph consists of, if that is all it has. */
+function onlyImage(node: NodeOf<"paragraph">): NodeOf<"image"> | null {
+	const content = node.children.filter(
+		(c) => !(c.type === "text" && c.value.trim() === ""),
+	);
+	const first = content[0];
+	return content.length === 1 && first?.type === "image" ? first : null;
 }
 
 function renderText(value: string, state: RenderState): ComponentChildren {
@@ -393,8 +439,11 @@ export function renderNode(node: Nodes, state: RenderState): ComponentChildren {
 	switch (node.type) {
 		case "root":
 			return renderNodes(node.children, state);
-		case "paragraph":
+		case "paragraph": {
+			const image = onlyImage(node);
+			if (image) return renderFigure(image, state);
 			return <p>{renderNodes(node.children, state)}</p>;
+		}
 		case "heading": {
 			const depth = Math.min(Math.max(node.depth, 2), 6);
 			const Tag = `h${depth}` as "h2";
@@ -458,8 +507,17 @@ export function renderNode(node: Nodes, state: RenderState): ComponentChildren {
 			return def ? renderLink(def.url, def.title, children, state) : children;
 		}
 		case "image":
-			return renderImage(node.url, node.alt, node.title, state);
+			// A summary (a popup, a list) is words only.
+			if (state.inline) return null;
+			return renderImage(
+				node.url,
+				node.alt,
+				node.title,
+				state,
+				node.data?.picture,
+			);
 		case "imageReference": {
+			if (state.inline) return null;
 			const def = state.definitions.get(identifier(node.identifier));
 			return def
 				? renderImage(def.url, node.alt, def.title, state)

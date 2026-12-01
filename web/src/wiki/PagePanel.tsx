@@ -43,7 +43,8 @@ type LinkedFeature = {
  */
 export function PagePanel() {
 	const open = pageOpen.value;
-	return open ? <PageView open={open} /> : null;
+	// A new view for each page, so nothing of the last one (its data, what was fitted) carries over.
+	return open ? <PageView key={open.slug} open={open} /> : null;
 }
 
 function PageView(props: { open: OpenPage }) {

@@ -3,9 +3,11 @@ import { parseBody } from "@blockmap/shared/wiki";
 import {
 	bold,
 	containerBlock,
+	continueList,
 	diffEdit,
 	heading,
 	image,
+	indentList,
 	insertBlock,
 	italic,
 	link,
@@ -225,5 +227,39 @@ describe("insertBlock and blocks", () => {
 		const node = parseBody(s.text).tree.children[0];
 		expect(node?.type).toBe("containerDirective");
 		expect(node?.type === "containerDirective" && node.name).toBe("note");
+	});
+});
+
+describe("lists as you type", () => {
+	const at = (text: string, caret = text.length) => ({
+		text,
+		start: caret,
+		end: caret,
+	});
+
+	test("Enter starts the next item the same way", () => {
+		expect(continueList(at("- one"))?.text).toBe("- one\n- ");
+		expect(continueList(at("  * two"))?.text).toBe("  * two\n  * ");
+		expect(continueList(at("3. three"))?.text).toBe("3. three\n4. ");
+		expect(continueList(at("- [x] done"))?.text).toBe("- [x] done\n- [ ] ");
+		expect(continueList(at("> quoted"))?.text).toBe("> quoted\n> ");
+		const next = continueList(at("- one"));
+		expect(next?.start).toBe(next?.text.length);
+	});
+
+	test("Enter on an empty item ends the list", () => {
+		expect(continueList(at("- one\n- "))?.text).toBe("- one\n");
+	});
+
+	test("outside a list, or before the mark, Enter is a plain new line", () => {
+		expect(continueList(at("plain text"))).toBeNull();
+		expect(continueList(at("- one", 1))).toBeNull();
+		expect(continueList({ text: "- one", start: 2, end: 4 })).toBeNull();
+	});
+
+	test("Tab moves an item in and Shift+Tab out; elsewhere Tab is left alone", () => {
+		expect(indentList(at("- one"), false)?.text).toBe("  - one");
+		expect(indentList(at("  - one"), true)?.text).toBe("- one");
+		expect(indentList(at("text"), false)).toBeNull();
 	});
 });

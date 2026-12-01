@@ -4,7 +4,7 @@
  * undo still works. Offsets are into `text`; `end` is never before `start`.
  */
 
-import { pictureSource } from "./blocks";
+import { type PictureLook, pictureSource } from "./blocks";
 
 export type Sel = { text: string; start: number; end: number };
 
@@ -124,11 +124,20 @@ export function wikiLink(s: Sel, title: string, label?: string): Sel {
 /** The caret at the start of the selection, which is kept: a block or a picture goes in before the text. */
 export const atCaret = (s: Sel): Sel => ({ ...s, end: s.start });
 
-/** `![alt](url)` at the caret. */
-export function image(s: Sel, url: string, alt: string): Sel {
+/** `![alt](url)` (with its caption and options) at the caret. */
+export function image(
+	s: Sel,
+	url: string,
+	alt: string,
+	look: PictureLook = {},
+): Sel {
+	return insertInline(s, pictureSource(url, alt, look));
+}
+
+/** Text put in at the caret, within the line (a `:count`, say); the caret after it. */
+export function insertInline(s: Sel, text: string): Sel {
 	const at = atCaret(s);
-	const md = pictureSource(url, alt);
-	return splice(at, at.start, at.end, md, at.start + md.length);
+	return splice(at, at.start, at.end, text, at.start + text.length);
 }
 
 /**
@@ -220,4 +229,49 @@ export function containerBlock(s: Sel, open: string, placeholder: string): Sel {
 			? [open.length + 1, open.length + 1 + content.length]
 			: undefined;
 	return insertBlock(s, block, select);
+}
+
+const LIST_ITEM = /^(\s*)([-*+]|\d+[.)]|>)(\s+)(\[[ xX]\]\s+)?/;
+
+/**
+ * Enter in a list (or a quote): the next line starts the same way, numbered one up, a task
+ * unticked. Enter on an empty item ends the list instead. Null outside a list, or with a
+ * selection: then Enter is a plain new line.
+ */
+export function continueList(s: Sel): Sel | null {
+	if (s.start !== s.end) return null;
+	const from = lineStart(s.text, s.start);
+	const line = s.text.slice(from, lineEnd(s.text, s.start));
+	const m = LIST_ITEM.exec(line);
+	if (!m || s.start < from + m[0].length) return null;
+	const [whole, indent = "", mark = "", gap = "", task] = m;
+	if (line.trim() === whole.trim()) {
+		// An empty item: the list ends here.
+		return splice(s, from, from + line.length, "", from);
+	}
+	const number = /^(\d+)([.)])$/.exec(mark);
+	const next = number ? `${Number(number[1]) + 1}${number[2]}` : mark;
+	const prefix = `\n${indent}${next}${gap}${task ? "[ ] " : ""}`;
+	return splice(s, s.start, s.end, prefix, s.start + prefix.length);
+}
+
+/**
+ * Tab in a list item: the item moves in by two spaces (Shift+Tab: out). Null outside a list, so
+ * Tab still moves the focus there.
+ */
+export function indentList(s: Sel, out: boolean): Sel | null {
+	const from = lineStart(s.text, s.start);
+	const line = s.text.slice(from, lineEnd(s.text, s.start));
+	if (!LIST_ITEM.exec(line) || line.trimStart().startsWith(">")) return null;
+	if (!out) return splice(s, from, from, "  ", s.start + 2, s.end + 2);
+	const remove = Math.min(2, line.length - line.trimStart().length);
+	if (remove === 0) return s;
+	return splice(
+		s,
+		from,
+		from + remove,
+		"",
+		Math.max(from, s.start - remove),
+		Math.max(from, s.end - remove),
+	);
 }

@@ -71,7 +71,55 @@ describe("dataBlockAttributes", () => {
 		expect(
 			dataBlockAttributes({ name: "pages", filter: "", sort: "title" }),
 		).toEqual({});
-		expect(dataBlockAttributes({ name: "map", filter: "  " })).toEqual({});
+		expect(
+			dataBlockAttributes({
+				name: "map",
+				filter: "  ",
+				area: "",
+				dimension: "",
+				caption: "",
+			}),
+		).toEqual({});
+	});
+
+	test("a map of an area, sized, with a caption", () => {
+		const block = {
+			name: "map",
+			filter: "",
+			area: "-10, 20, 30, -40",
+			dimension: "overworld",
+			caption: "The [old] town",
+			width: "50%",
+			align: "right",
+		} as const;
+		expect(dataBlockSource(block)).toBe(
+			'::map[The old town]{dimension="overworld" area="-10,20,30,-40" width="50%" align="right"}',
+		);
+		const parsed = parseBody(dataBlockSource(block));
+		expect(parsed.directiveCount).toBe(1);
+	});
+
+	test("a count is written to sit in the text", () => {
+		expect(
+			dataBlockSource({ name: "count", of: "pages", filter: "tags:build" }),
+		).toBe(':count{of="pages" filter="tags:build"}');
+		expect(dataBlockSource({ name: "count", of: "features", filter: "" })).toBe(
+			":count{}",
+		);
+		expect(
+			parseBody(dataBlockSource({ name: "count", of: "features", filter: "" }))
+				.directiveCount,
+		).toBe(1);
+	});
+
+	test("a picture with a caption and options", () => {
+		expect(
+			pictureSource("/files/a.png", "A", {
+				caption: 'The "keep"',
+				width: "300px",
+				align: "left",
+			}),
+		).toBe('![A](/files/a.png "The ”keep”"){width=300px align=left}');
 	});
 
 	test("chosen columns, sort and filter are written", () => {

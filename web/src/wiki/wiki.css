@@ -132,6 +132,80 @@
 	display: flow-root;
 }
 
+.wiki-markup .wiki-image.align-left,
+.wiki-markup .wiki-image.align-right {
+	max-width: 50%;
+}
+
+.wiki-markup .wiki-image.align-left {
+	float: left;
+	margin: 4px 16px 8px 0;
+}
+
+.wiki-markup .wiki-image.align-right {
+	float: right;
+	margin: 4px 0 8px 16px;
+}
+
+/* A picture on its own: a figure, its title the caption. Sized by `{width=…}`, placed by `{align=…}`. */
+.wiki-markup .wiki-figure {
+	display: flow-root;
+	max-width: 100%;
+	margin: 0 0 14px;
+}
+
+.wiki-figure-image {
+	display: block;
+	width: 100%;
+	max-height: none;
+}
+
+.wiki-figure:not([style]) > .wiki-figure-image {
+	width: auto;
+	max-width: 100%;
+	max-height: 520px;
+}
+
+.wiki-markup .wiki-figure.align-center {
+	width: fit-content;
+	margin-inline: auto;
+}
+
+.wiki-markup .wiki-figure.align-left,
+.wiki-markup .wiki-figure.align-right {
+	width: 280px;
+	max-width: 50%;
+}
+
+.wiki-markup .wiki-figure.align-left {
+	float: left;
+	clear: left;
+	margin: 4px 20px 12px 0;
+}
+
+.wiki-markup .wiki-figure.align-right {
+	float: right;
+	clear: right;
+	margin: 4px 0 12px 20px;
+}
+
+.wiki-markup .wiki-figure > figcaption {
+	padding: 6px 2px 0;
+	font-size: 13px;
+	line-height: 1.4;
+	color: var(--muted);
+}
+
+@container (max-width: 519px) {
+	.wiki-markup .wiki-figure.align-left,
+	.wiki-markup .wiki-figure.align-right {
+		float: none;
+		width: auto !important;
+		max-width: 100%;
+		margin: 0 0 14px;
+	}
+}
+
 /* Links to pages that don't exist yet. */
 .wiki-markup a.wiki-missing,
 .wiki-markup-inline a.wiki-missing {
@@ -1114,8 +1188,8 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 	gap: 16px;
-	align-items: start;
-	margin: 0 0 16px;
+	align-items: stretch;
+	margin: 0;
 }
 
 @media (max-width: 760px) {
@@ -1140,8 +1214,6 @@
 	min-height: 360px;
 	padding: 10px 14px;
 	background: var(--s1);
-	border: var(--bw) solid var(--line);
-	border-radius: var(--radius);
 	overflow-wrap: anywhere;
 }
 
@@ -1150,8 +1222,12 @@
 	font-size: 16px;
 }
 
+/* Suggestions stay in view above the save bar while the text runs on below. */
 .wiki-suggest {
-	margin: 4px 0 0;
+	position: sticky;
+	bottom: 80px;
+	z-index: 3;
+	margin: 4px 8px 8px;
 	padding: 4px;
 	max-height: 240px;
 	overflow-y: auto;
@@ -1300,4 +1376,16 @@
 
 .wiki-history td.actions {
 	white-space: nowrap;
+}
+
+/* A number from `:count`, kept up to date. */
+.wiki-count {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+span.wiki-directive-error {
+	display: inline;
+	margin: 0;
+	padding: 0 4px;
 }

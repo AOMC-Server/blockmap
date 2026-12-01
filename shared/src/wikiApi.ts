@@ -150,7 +150,7 @@ export const directiveRequestSchema = z.object({
 		.check(
 			z.minLength(1),
 			z.maxLength(MAX_DIRECTIVE_NAME),
-			z.describe("The directive: `features`, `pages` or `map`"),
+			z.describe("The directive: `features`, `pages`, `map` or `count`"),
 		),
 	attributes: z
 		._default(
@@ -417,4 +417,10 @@ export type MapDirectiveData = {
 	imageUrl: string | null;
 	/** The map opened at `bounds` with the filter applied: a `/v2/` URL. */
 	mapUrl: string | null;
+};
+
+/** Data of a `count` directive: how many features (or pages) match. */
+export type CountDirectiveData = {
+	of: "features" | "pages";
+	count: number;
 };

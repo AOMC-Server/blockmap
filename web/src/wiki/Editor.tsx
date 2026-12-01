@@ -1,10 +1,4 @@
-import {
-	ErrorBox,
-	Field,
-	Loading,
-	type TabItem,
-	Tabs,
-} from "@aomc-server/block-ui";
+import { ErrorBox, Field, Loading, Segmented } from "@aomc-server/block-ui";
 import { formatTime } from "@aomc-server/block-ui/format";
 import { useDebounced } from "@aomc-server/block-ui/hooks";
 import {
@@ -14,7 +8,14 @@ import {
 	titleOfSlug,
 } from "@blockmap/shared/wiki";
 import type { WikiConflict, WikiPage } from "@blockmap/shared/wikiApi";
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import {
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "preact/hooks";
 import { api, attempt, loginUrl, showNotice } from "../api";
 import { readOnly, user } from "../state";
 import { DeletedNotice, LICENCE_URL } from "./Article";
@@ -46,9 +47,12 @@ import {
 	atCaret,
 	bold,
 	containerBlock,
+	continueList,
 	heading,
 	image,
+	indentList,
 	insertBlock,
+	insertInline,
 	italic,
 	link,
 	prefixLines,
@@ -73,13 +77,18 @@ type Choice =
 type Conflict = { current: WikiPage; reason: "changed" | "deleted" };
 
 type View = "write" | "preview" | "split";
+const VIEW_NAMES: Record<View, string> = {
+	write: "Write",
+	preview: "Preview",
+	split: "Split",
+};
 
 type Dialog =
 	| { kind: "wikiLink"; selected: string }
 	| { kind: "image" }
 	| { kind: "block"; name: BuildableName };
 
-const BUILDABLE: readonly string[] = ["features", "pages", "map"];
+const BUILDABLE: readonly string[] = ["features", "pages", "map", "count"];
 
 type FormState = {
 	slug: string;
@@ -202,8 +211,18 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 	const area = useRef<HTMLTextAreaElement>(null);
 	const finished = useRef(false);
 	const listId = useId();
-	const previewId = useId();
-	const contentId = useId();
+	const hintId = useId();
+
+	// The source grows with its text, so the page scrolls rather than a box inside it.
+	useLayoutEffect(() => {
+		const el = area.current;
+		if (!el) return;
+		const page = el.closest<HTMLElement>("main.page");
+		const top = page?.scrollTop;
+		el.style.height = "auto";
+		el.style.height = `${el.scrollHeight + 4}px`;
+		if (page && top !== undefined) page.scrollTop = top;
+	}, [text, shown]);
 	const tick = wikiTick.value;
 
 	const problem = titleError(title.trim());
@@ -388,7 +407,21 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 				return;
 			}
 		}
-		if (choices.length === 0) return;
+		if (choices.length === 0) {
+			const el = area.current;
+			if (!el || e.altKey || mod) return;
+			const next =
+				e.key === "Enter" && !e.shiftKey
+					? continueList(selectionOf(el))
+					: e.key === "Tab"
+						? indentList(selectionOf(el), e.shiftKey)
+						: null;
+			if (next) {
+				e.preventDefault();
+				applyToSource(el, next);
+			}
+			return;
+		}
 		if (e.key === "ArrowDown") {
 			e.preventDefault();
 			setActive((i) => (i + 1) % choices.length);
@@ -501,11 +534,9 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 			? "Create page"
 			: "Save page";
 
-	const views: TabItem<View>[] = [
-		{ id: "write", label: "Write" },
-		{ id: "preview", label: "Preview" },
-		...(wide ? [{ id: "split" as const, label: "Split" }] : []),
-	];
+	const views: View[] = wide
+		? ["write", "preview", "split"]
+		: ["write", "preview"];
 
 	return (
 		<WikiFrame
@@ -626,6 +657,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 					>
 						<input
 							type="text"
+							class="editor-title-input"
 							value={title}
 							maxLength={200}
 							aria-invalid={problem !== null}
@@ -638,46 +670,47 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 
 				<PropertiesForm body={body} onChange={setBody} />
 
-				<section class="editor-section" aria-labelledby={contentId}>
-					<div class="editor-section-head">
-						<h2 id={contentId}>Content</h2>
-						<div class="group editor-views">
-							<Tabs
-								tabs={views}
-								value={shown}
-								onChange={setView}
-								label="View"
-							/>
-							<a
-								class="btn small editor-help"
-								href="/wiki/Special:Help#formatting"
-								target="_blank"
-								rel="noopener"
-							>
-								Formatting help
-							</a>
+				<section class="editor-section editor-content" aria-label="Text">
+					<div class="editor-box" data-view={shown}>
+						<div class="editor-bar">
+							{shown !== "preview" ? (
+								<EditorToolbar
+									defs={directiveDefinitions()}
+									onRun={runTool}
+									onPick={pickBlock}
+								/>
+							) : (
+								<span class="editor-bar-note">Preview of the page</span>
+							)}
+							<div class="editor-bar-end">
+								<Segmented
+									label="View"
+									options={views}
+									names={VIEW_NAMES}
+									value={shown}
+									onChange={setView}
+									small
+								/>
+								<a
+									class="editor-help-link"
+									href="/wiki/Special:Help#formatting"
+									target="_blank"
+									rel="noopener"
+									title="Formatting help (opens in a new tab)"
+								>
+									Help
+								</a>
+							</div>
 						</div>
-					</div>
 
-					{shown !== "preview" && (
-						<EditorToolbar
-							defs={directiveDefinitions()}
-							onRun={runTool}
-							onPick={pickBlock}
-						/>
-					)}
-
-					<div class="wiki-editor-panes" data-view={shown}>
-						<div class="wiki-pane wiki-source" hidden={shown === "preview"}>
-							<Field
-								label="Source"
-								hint="Markdown. Type [[ to link a page, or : to add a block. Ctrl+B, Ctrl+I and Ctrl+K format the selection."
-							>
+						<div class="wiki-editor-panes" data-view={shown}>
+							<div class="wiki-pane wiki-source" hidden={shown === "preview"}>
 								<textarea
 									ref={area}
 									class="wiki-source-text"
 									value={text}
-									rows={16}
+									aria-label="Text of the page, in Markdown"
+									aria-describedby={hintId}
 									spellcheck={true}
 									aria-autocomplete="list"
 									aria-controls={choices.length > 0 ? listId : undefined}
@@ -695,70 +728,78 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 									}
 									onKeyDown={(e) => onSourceKey(e)}
 								/>
-							</Field>
-							{choices.length > 0 && (
-								<div
-									id={listId}
-									class="wiki-suggest"
-									role="listbox"
-									aria-label="Suggestions"
-								>
-									{choices.map((c, i) => (
-										<div
-											key={c.kind === "link" ? `l:${c.title}` : `d:${c.name}`}
-											id={`${listId}-${i}`}
-											role="option"
-											tabIndex={-1}
-											aria-selected={i === current}
-											class={i === current ? "active" : undefined}
-											onMouseDown={(e) => {
-												e.preventDefault();
-												accept(i);
-											}}
-										>
-											{c.kind === "link" ? (
-												`[[${c.title}]]`
-											) : (
-												<>
-													{`${":".repeat(c.colons)}${c.name}`}
-													<span class="muted"> {c.title}</span>
-													<span class="muted"> · {c.description}</span>
-												</>
-											)}
-										</div>
-									))}
-								</div>
-							)}
-						</div>
-
-						<section
-							class="wiki-pane wiki-preview"
-							aria-labelledby={previewId}
-							hidden={shown === "write"}
-						>
-							<h3 id={previewId} class="wiki-pane-title">
-								Preview
-							</h3>
-							{missing.length > 0 && (
-								<div class="wiki-missing-list" role="note">
-									<p>These pages don't exist yet:</p>
-									<ul>
-										{missing.map((s) => (
-											<li key={s}>
-												<WikiLink href={pageHref(s, "edit")}>
-													Create “{titleOfSlug(s)}”
-												</WikiLink>
-											</li>
+								{choices.length > 0 && (
+									<div
+										id={listId}
+										class="wiki-suggest"
+										role="listbox"
+										aria-label="Suggestions"
+									>
+										{choices.map((c, i) => (
+											<div
+												key={c.kind === "link" ? `l:${c.title}` : `d:${c.name}`}
+												id={`${listId}-${i}`}
+												role="option"
+												tabIndex={-1}
+												aria-selected={i === current}
+												class={i === current ? "active" : undefined}
+												onMouseDown={(e) => {
+													e.preventDefault();
+													accept(i);
+												}}
+											>
+												{c.kind === "link" ? (
+													`[[${c.title}]]`
+												) : (
+													<>
+														{`${":".repeat(c.colons)}${c.name}`}
+														<span class="muted"> {c.title}</span>
+														<span class="muted"> · {c.description}</span>
+													</>
+												)}
+											</div>
 										))}
-									</ul>
-								</div>
-							)}
-							<Content body={previewBody} editor />
-						</section>
+									</div>
+								)}
+							</div>
+
+							<section
+								class="wiki-pane wiki-preview"
+								aria-label="Preview"
+								hidden={shown === "write"}
+							>
+								{missing.length > 0 && (
+									<div class="wiki-missing-list" role="note">
+										<p>These pages don't exist yet:</p>
+										<ul>
+											{missing.map((s) => (
+												<li key={s}>
+													<WikiLink href={pageHref(s, "edit")}>
+														Create “{titleOfSlug(s)}”
+													</WikiLink>
+												</li>
+											))}
+										</ul>
+									</div>
+								)}
+								<Content body={previewBody} editor />
+							</section>
+						</div>
 					</div>
+					<p id={hintId} class="hint editor-source-hint">
+						Markdown. Type <code>[[</code> to link a page and <code>:</code> to
+						add a block. Ctrl+B, Ctrl+I and Ctrl+K format the selection; Enter
+						continues a list and Tab indents it.
+					</p>
 				</section>
 
 				<div class="editor-savebar">
+					<span
+						class={dirty ? "editor-state dirty" : "editor-state"}
+						role="status"
+					>
+						{dirty ? "Unsaved changes" : "No changes"}
+					</span>
 					<input
 						type="text"
 						value={comment}
@@ -800,7 +841,9 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 			)}
 			{dialog?.kind === "image" && (
 				<ImageDialog
-					onInsert={(url, alt) => inserted((s) => image(s, url, alt))}
+					onInsert={(url, alt, look) =>
+						inserted((s) => image(s, url, alt, look))
+					}
 					onClose={() => setDialog(null)}
 				/>
 			)}
@@ -808,7 +851,11 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 				<BlockBuilder
 					name={dialog.name}
 					onInsert={(source) =>
-						inserted((s) => insertBlock(atCaret(s), source))
+						inserted((s) =>
+							source.startsWith("::")
+								? insertBlock(atCaret(s), source)
+								: insertInline(s, source),
+						)
 					}
 					onClose={() => setDialog(null)}
 				/>

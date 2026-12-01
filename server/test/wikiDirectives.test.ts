@@ -675,6 +675,124 @@ describe("the map directive", () => {
 	});
 });
 
+describe("maps of an area", () => {
+	test("an area is shown as given, with the features in it", async () => {
+		const t = await boot();
+		const layer = await makeLayer(t, t.editor, "Bases");
+		const inside = await addFeature(t, t.editor, layer, {
+			name: "In",
+			geometry: [10, 10],
+		});
+		await addFeature(t, t.editor, layer, { name: "Out", geometry: [900, 900] });
+
+		const res = await directive(t, null, "map", { area: "100,-100,-100,100" });
+		expect(res.status).toBe(200);
+		expect(res.body.bounds).toEqual({
+			minX: -100,
+			minZ: -100,
+			maxX: 100,
+			maxZ: 100,
+		});
+		expect(res.body.featureIds).toEqual([inside.id]);
+		const map = new URL(res.body.mapUrl, "http://map.test");
+		expect(map.searchParams.get("x")).toBe("0");
+		expect(map.searchParams.get("z")).toBe("0");
+		expect(map.searchParams.has("filter")).toBe(false);
+	});
+
+	test("an empty area still has its picture; a point with a radius is a square", async () => {
+		const t = await boot();
+		const res = await directive(t, null, "map", {
+			x: "500",
+			z: "-300",
+			radius: "50",
+		});
+		expect(res.status).toBe(200);
+		expect(res.body.featureIds).toEqual([]);
+		expect(res.body.bounds).toEqual({
+			minX: 450,
+			minZ: -350,
+			maxX: 550,
+			maxZ: -250,
+		});
+		expect(res.body.imageUrl).toStartWith("/api/preview.png?");
+	});
+
+	test("bad areas answer 400", async () => {
+		const t = await boot();
+		for (const attributes of [
+			{ area: "1,2,3" },
+			{ area: "a,b,c,d" },
+			{ area: "0,0,0,0" },
+			{ x: "5" },
+			{ x: "5", z: "5", radius: "-1" },
+		] as Record<string, string>[]) {
+			const res = await directive(t, null, "map", attributes);
+			expect(res.status).toBe(400);
+		}
+	});
+});
+
+describe("the count directive", () => {
+	test("counts features, in an area, and pages", async () => {
+		const t = await boot();
+		const layer = await makeLayer(t, t.editor, "Bases");
+		await addFeature(t, t.editor, layer, { name: "Alpha", geometry: [0, 0] });
+		await addFeature(t, t.editor, layer, {
+			name: "Zulu",
+			geometry: [500, 500],
+		});
+		await makePage(t, "Iron farm");
+		await makePage(t, "Notes", "Just words.");
+
+		expect((await directive(t, null, "count")).body).toEqual({
+			of: "features",
+			count: 2,
+		});
+		expect(
+			(
+				await directive(t, null, "count", {
+					dimension: "overworld",
+					area: "-10,-10,10,10",
+				})
+			).body.count,
+		).toBe(1);
+		expect(
+			(await directive(t, null, "count", { filter: "zulu" })).body.count,
+		).toBe(1);
+		expect((await directive(t, null, "count", { of: "pages" })).body).toEqual({
+			of: "pages",
+			count: 2,
+		});
+		expect(
+			(await directive(t, null, "count", { of: "pages", filter: "tags:farm" }))
+				.body.count,
+		).toBe(1);
+	});
+
+	test("an area needs its dimension; bad input answers 400", async () => {
+		const t = await boot();
+		for (const attributes of [
+			{ area: "0,0,10,10" },
+			{ of: "players" },
+			{ filter: "type:" },
+		] as Record<string, string>[]) {
+			const res = await directive(t, null, "count", attributes);
+			expect(res.status).toBe(400);
+		}
+	});
+
+	test("private features are not counted for those who can't see them", async () => {
+		const t = await boot();
+		const secret = await makeLayer(t, t.editor, "Secret", {
+			visibility: "private",
+		});
+		await addFeature(t, t.editor, secret, { name: "Hidden" });
+		expect((await directive(t, null, "count")).body.count).toBe(0);
+		expect((await directive(t, t.editor, "count")).body.count).toBe(1);
+	});
+});
+
 describe("the directive's token scope", () => {
 	test("a token with no wiki scope can still ask", async () => {
 		const t = await boot();

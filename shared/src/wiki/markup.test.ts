@@ -3,6 +3,7 @@ import type { Nodes } from "mdast";
 import {
 	hasSection,
 	parseBody,
+	pictureOptions,
 	plainText,
 	propertyValues,
 	sectionSummary,
@@ -398,5 +399,34 @@ describe("text", () => {
 			),
 		).toBe("Hello world, see farm and x. Next");
 		expect(plainText("")).toBe("");
+	});
+});
+
+describe("pictures", () => {
+	test("options after an image size and place it", () => {
+		const tree = parseBody("![a](/files/a.png){width=300 align=left} b").tree;
+		const [img] = find(tree, "image");
+		expect(img?.data).toEqual({ picture: { width: "300px", align: "left" } });
+		expect(
+			find(tree, "text").map((t) => (t as { value: string }).value),
+		).toEqual([" b"]);
+	});
+
+	test("widths in pixels or a share, capped", () => {
+		expect(pictureOptions("width=40%")).toEqual({ width: "40%" });
+		expect(pictureOptions("width=300px")).toEqual({ width: "300px" });
+		expect(pictureOptions('width="150%"')).toEqual({ width: "100%" });
+		expect(pictureOptions("align=center")).toEqual({ align: "center" });
+		expect(pictureOptions("width=big")).toBeNull();
+		expect(pictureOptions("align=top")).toBeNull();
+		expect(pictureOptions("colour=red")).toBeNull();
+		expect(pictureOptions("width=3 junk")).toBeNull();
+	});
+
+	test("a summary is the first paragraph with words, not a picture", () => {
+		const body =
+			"![p](/files/p.png)\n\nThe **keep** stands.\n\n## Later\n\n![q](/files/q.png)\n\nIt fell.";
+		expect(parseBody(body).summary).toBe("The **keep** stands.");
+		expect(sectionSummary(body, "later")).toBe("It fell.");
 	});
 });

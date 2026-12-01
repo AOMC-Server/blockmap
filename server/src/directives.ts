@@ -14,6 +14,7 @@ import { VIEWER_PATH } from "@blockmap/shared/legacyLink";
 import { MIN_ZOOM } from "@blockmap/shared/view";
 import { MAX_DIRECTIVE_ROWS, parseBody } from "@blockmap/shared/wiki";
 import {
+	type CountDirectiveData,
 	DEFAULT_DIRECTIVE_COLUMNS,
 	DIRECTIVE_COLUMNS,
 	type DirectiveColumn,
@@ -409,6 +410,86 @@ export function pagesDirective(
 	};
 }
 
+type Bounds = { minX: number; minZ: number; maxX: number; maxZ: number };
+
+/** The most blocks an area of a map may span on a side. */
+const MAX_AREA_SIDE = 100_000;
+/** The half side of the square around `x`, `z` when no `radius` is given. */
+const DEFAULT_RADIUS = 64;
+
+const whole = (text: string) => (/^-?\d+$/.test(text) ? Number(text) : null);
+
+/**
+ * The area an attribute names: `area="x1,z1,x2,z2"` (two corners), or `x` and `z` with an optional
+ * `radius` (a square around the point). Undefined when it names none.
+ */
+function areaOf(
+	attrs: DirectiveAttributes,
+):
+	| { ok: true; bounds: Bounds | undefined }
+	| { ok: false; result: DirectiveResult<never> } {
+	const area = given(attrs, "area");
+	if (area !== undefined) {
+		const n = area.split(",").map((p) => whole(p.trim()));
+		if (n.length !== 4 || n.some((v) => v === null))
+			return {
+				ok: false,
+				result: invalidAttribute(
+					"area",
+					"An area is two corners in blocks: x1,z1,x2,z2.",
+				),
+			};
+		const [x1, z1, x2, z2] = n as number[];
+		return checked({
+			minX: Math.min(x1!, x2!),
+			minZ: Math.min(z1!, z2!),
+			maxX: Math.max(x1!, x2!),
+			maxZ: Math.max(z1!, z2!),
+		});
+	}
+	const xText = given(attrs, "x");
+	const zText = given(attrs, "z");
+	if (xText === undefined && zText === undefined)
+		return { ok: true, bounds: undefined };
+	const x = xText === undefined ? null : whole(xText);
+	const z = zText === undefined ? null : whole(zText);
+	if (x === null || z === null)
+		return {
+			ok: false,
+			result: invalidAttribute(
+				x === null ? "x" : "z",
+				"Give both x and z, as whole numbers of blocks.",
+			),
+		};
+	const radiusText = given(attrs, "radius");
+	const r = radiusText === undefined ? DEFAULT_RADIUS : whole(radiusText);
+	if (r === null || r < 1)
+		return {
+			ok: false,
+			result: invalidAttribute("radius", "The radius is a number of blocks."),
+		};
+	return checked({ minX: x - r, minZ: z - r, maxX: x + r, maxZ: z + r });
+}
+
+function checked(bounds: Bounds) {
+	const side = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+	if (side === 0 || side > MAX_AREA_SIDE)
+		return {
+			ok: false as const,
+			result: invalidAttribute(
+				"area",
+				`An area is from 1 to ${MAX_AREA_SIDE} blocks on a side.`,
+			),
+		};
+	return { ok: true as const, bounds };
+}
+
+/** Whether any point of a feature is in the bounds. */
+const touches = (view: FeatureView, b: Bounds) =>
+	pointsOf(view).some(
+		([x, z]) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ,
+	);
+
 /** Where a map is framed: the padded box around the points, and the view that shows it. */
 export type Frame = {
 	bounds: { minX: number; minZ: number; maxX: number; maxZ: number };
@@ -433,12 +514,24 @@ export function frameOf(
 			PADDING_SHARE * Math.max(box.maxX - box.minX, box.maxZ - box.minZ),
 		),
 	);
-	const bounds = {
-		minX: box.minX - pad,
-		minZ: box.minZ - pad,
-		maxX: box.maxX + pad,
-		maxZ: box.maxZ + pad,
-	};
+	return frameOfBounds(
+		{
+			minX: box.minX - pad,
+			minZ: box.minZ - pad,
+			maxX: box.maxX + pad,
+			maxZ: box.maxZ + pad,
+		},
+		size,
+		maxZoom,
+	);
+}
+
+/** The frame that shows exactly these bounds in a picture of `size`. */
+function frameOfBounds(
+	bounds: Bounds,
+	size: { width: number; height: number },
+	maxZoom: number,
+): Frame {
 	// A view's scale is 2^-zoom screen pixels per block; the smallest zoom that fits is the one
 	// that rounds up to two decimals.
 	const scale = Math.min(
@@ -463,15 +556,14 @@ export function frameOf(
  */
 export function framedView(
 	dimension: string,
-	points: Point[],
+	points: Point[] | Bounds,
 	filter: string,
 	maxZoom: number,
 ) {
-	const frame = frameOf(
-		points,
-		{ width: PREVIEW_W, height: PREVIEW_H },
-		maxZoom,
-	);
+	const size = { width: PREVIEW_W, height: PREVIEW_H };
+	const frame = Array.isArray(points)
+		? frameOf(points, size, maxZoom)
+		: frameOfBounds(points, size, maxZoom);
 	const view = new URLSearchParams({
 		dim: dimension,
 		x: String(frame.x),
@@ -501,7 +593,12 @@ export function mapDirective(
 	if (!named.ok) return named.result;
 	const dimension = named.dimension ?? defaultDimension(db);
 	if (!dimension) return fail(404, "dimension not found");
-	const matches = matchingFeatures(db, viewer, dimension.id, f.filter);
+	const area = areaOf(attrs);
+	if (!area.ok) return area.result;
+	const inArea = area.bounds;
+	const matches = matchingFeatures(db, viewer, dimension.id, f.filter).filter(
+		(m) => inArea === undefined || touches(m.view, inArea),
+	);
 	const ids = matches.map((m) => m.view.id).sort((a, b) => a - b);
 	const base = {
 		dimension: dimension.slug,
@@ -509,6 +606,24 @@ export function mapDirective(
 		total: ids.length,
 		truncated: ids.length > MAX_DIRECTIVE_ROWS,
 	};
+	const filterText = (attrs.filter ?? "").trim();
+	if (inArea !== undefined) {
+		const { bounds, view } = framedView(
+			dimension.slug,
+			inArea,
+			filterText,
+			maxZoom,
+		);
+		return {
+			ok: true,
+			data: {
+				...base,
+				bounds,
+				imageUrl: `/api/preview.png?${view}`,
+				mapUrl: `${VIEWER_PATH}?${view}`,
+			},
+		};
+	}
 	if (ids.length === 0)
 		return {
 			ok: true,
@@ -524,7 +639,7 @@ export function mapDirective(
 	const { bounds, view } = framedView(
 		dimension.slug,
 		points,
-		(attrs.filter ?? "").trim(),
+		filterText,
 		maxZoom,
 	);
 	return {
@@ -536,4 +651,49 @@ export function mapDirective(
 			mapUrl: `${VIEWER_PATH}?${view}`,
 		},
 	};
+}
+
+/** What a `count` directive counts, and the default. */
+const COUNT_OF = ["features", "pages"] as const;
+
+/**
+ * The `count` directive: how many features match `filter` (in `dimension`, and in an `area` when
+ * one is given, as for `map`), or with `of=pages` how many live pages match the page filter.
+ */
+export function countDirective(
+	db: Db,
+	viewer: Viewer,
+	attrs: DirectiveAttributes,
+): DirectiveResult<CountDirectiveData> {
+	const of = wordOf(attrs, "of", COUNT_OF, "features");
+	if (!of.ok) return of.result;
+	if (of.word === "pages") {
+		const parsed = parsePageFilter(attrs.filter ?? "");
+		if (!parsed.ok) return invalidFilter(parsed.error, parsed.at);
+		const count = countPages(db, {
+			q: "",
+			filter: parsed.terms,
+			sort: "title",
+		});
+		return { ok: true, data: { of: "pages", count } };
+	}
+	const f = filterOf(attrs);
+	if (!f.ok) return f.result;
+	const dim = namedDimension(db, attrs);
+	if (!dim.ok) return dim.result;
+	const area = areaOf(attrs);
+	if (!area.ok) return area.result;
+	const inArea = area.bounds;
+	if (inArea !== undefined && dim.dimension === undefined)
+		return invalidAttribute(
+			"dimension",
+			"Name the dimension of the area, e.g. dimension=overworld.",
+		);
+	const count = matchingFeatures(
+		db,
+		viewer,
+		dim.dimension?.id,
+		f.filter,
+	).filter((m) => inArea === undefined || touches(m.view, inArea)).length;
+	return { ok: true, data: { of: "features", count } };
 }

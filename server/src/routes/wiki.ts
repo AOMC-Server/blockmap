@@ -34,6 +34,7 @@ import {
 	users,
 } from "../db/schema";
 import {
+	countDirective,
 	type DirectiveAttributes,
 	type DirectiveResult,
 	featuresDirective,
@@ -60,7 +61,7 @@ import { parseId } from "./util";
 
 /** The answer when a client asks for wiki lookups faster than the limit allows. */
 const TOO_MANY_LOOKUPS = "too many wiki lookups, slow down";
-const DIRECTIVES = ["features", "pages", "map"] as const;
+const DIRECTIVES = ["features", "pages", "map", "count"] as const;
 
 type Viewer = {
 	user: User | null;
@@ -220,6 +221,8 @@ function directiveData(
 			return pagesDirective(db, attributes);
 		case "map":
 			return mapDirective(db, viewer, maxZoom, attributes);
+		case "count":
+			return countDirective(db, viewer, attributes);
 	}
 }
 

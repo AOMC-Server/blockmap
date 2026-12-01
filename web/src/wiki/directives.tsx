@@ -1,5 +1,5 @@
 import type { DirectiveContext } from "./context";
-import { Features, MapPicture, Pages } from "./dataDirectives";
+import { Count, Features, MapPicture, Pages } from "./dataDirectives";
 import type { DirectiveNode } from "./mdast";
 import {
 	type DirectiveDefinition,
@@ -168,20 +168,38 @@ const pages: DirectiveDefinition = {
 	),
 };
 
-/** `::map{filter dimension}`: a picture of the features the filter matches, which opens the map there. */
+/** `::map[caption]{filter dimension area x z radius width align}`: a picture of part of the map, which opens the map there. */
 const map: DirectiveDefinition = {
 	name: "map",
 	title: "Map picture",
 	description:
-		"A picture of the map around the features that match a filter. Clicking it opens the map there.",
+		"A picture of part of the map: around the features that match a filter, or of an area by its coordinates. Clicking it opens the map there.",
 	category: "From the map",
 	forms: ["leaf"],
 	attributes: [
 		{
 			name: "filter",
 			description:
-				"Which features to show, in the map's filter language (see Map filters). Empty: all features.",
+				"Which features to show, in the map's filter language (see Map filters). Empty: all features. Without an area, the picture is framed on them.",
 			example: "has:page",
+		},
+		{
+			name: "area",
+			description:
+				"An area to show instead, by two corners in blocks: x1,z1,x2,z2.",
+			example: "-200,-150,200,150",
+		},
+		{
+			name: "x",
+			description:
+				"Or the area around a point: its x in blocks (with z, and radius).",
+			example: "120",
+		},
+		{ name: "z", description: "The point's z in blocks.", example: "-40" },
+		{
+			name: "radius",
+			description: "How many blocks around the point to show. Default: 64.",
+			example: "100",
 		},
 		{
 			name: "dimension",
@@ -189,10 +207,67 @@ const map: DirectiveDefinition = {
 				"The dimension to show, by its name as in the address. Default: the map's default dimension.",
 			example: "overworld",
 		},
+		{
+			name: "width",
+			description:
+				"How wide, as a picture's: pixels or a share of the column (300, 50%). The text in [ ] is the caption.",
+			example: "50%",
+		},
+		{
+			name: "align",
+			description:
+				"left or right (the text runs beside it), or center. Default: its own line.",
+			example: "right",
+		},
 	],
-	example: '::map{filter="has:page"}',
+	example: '::map[Around spawn]{area="-128,-128,128,128" width="60%"}',
 	render: (node, ctx) => (
-		<MapPicture attributes={directiveAttributes(node)} context={ctx} />
+		<MapPicture
+			attributes={directiveAttributes(node)}
+			context={ctx}
+			caption={node.children.length > 0 ? ctx.renderNodes(node.children) : null}
+		/>
+	),
+};
+
+/** `:count{of filter dimension area}`: a number in the text, kept up to date. */
+const count: DirectiveDefinition = {
+	name: "count",
+	title: "Count",
+	description:
+		"A number in the text that stays up to date: how many features match a filter (in an area, if you give one), or how many pages.",
+	category: "From the map",
+	forms: ["text"],
+	attributes: [
+		{
+			name: "of",
+			description: "features (the default) or pages.",
+			example: "pages",
+		},
+		{
+			name: "filter",
+			description:
+				"What to count: features in the map's filter language, pages in the page filter language. Empty: all.",
+			example: "layer:Builds",
+		},
+		{
+			name: "area",
+			description:
+				"Only features in an area, by two corners (x1,z1,x2,z2), as for a map picture. Or x, z and radius.",
+			example: "-500,-500,500,500",
+		},
+		{ name: "x", description: "With z and radius: the area around a point." },
+		{ name: "z", description: "With x and radius: the area around a point." },
+		{ name: "radius", description: "Blocks around x, z. Default: 64." },
+		{
+			name: "dimension",
+			description: "Only features in this dimension. Needed with an area.",
+			example: "overworld",
+		},
+	],
+	example: 'The wiki has :count{of="pages"} pages.',
+	render: (node, ctx) => (
+		<Count attributes={directiveAttributes(node)} context={ctx} />
 	),
 };
 
@@ -217,3 +292,4 @@ registerDirective(spoiler);
 registerDirective(features);
 registerDirective(pages);
 registerDirective(map);
+registerDirective(count);

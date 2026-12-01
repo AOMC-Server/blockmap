@@ -2,14 +2,16 @@ import { useAsync, useDebounced } from "@aomc-server/block-ui/hooks";
 import { DYE_HEX, type Dye } from "@blockmap/shared/colors";
 import type { PageLinkView } from "@blockmap/shared/pageLinks";
 import type { Player } from "@blockmap/shared/players";
+import { pictureOptions } from "@blockmap/shared/wiki";
 import type {
+	CountDirectiveData,
 	DirectiveColumn,
 	DirectiveFeature,
 	FeaturesDirectiveData,
 	MapDirectiveData,
 	PagesDirectiveData,
 } from "@blockmap/shared/wikiApi";
-import { Fragment } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useMemo } from "preact/hooks";
 import { api } from "../api";
 import { featureTitle } from "../featureInfo";
@@ -126,15 +128,20 @@ export function useDirectiveData<T>(
 }
 
 /** Why a directive shows nothing: the reason and where in the attribute it is, for editors; a plain note for readers. */
-function Failure(props: { error: DirectiveError; editor?: boolean }) {
+function Failure(props: {
+	error: DirectiveError;
+	editor?: boolean;
+	inline?: boolean;
+}) {
 	const { error } = props;
 	const where = error.at === null ? "" : ` (at character ${error.at + 1})`;
+	const Tag = props.inline ? "span" : "div";
 	return (
-		<div class="wiki-directive-error" role="alert">
+		<Tag class="wiki-directive-error" role="alert">
 			{props.editor
 				? `${error.message}${where}`
 				: "This can't be shown right now."}
-		</div>
+		</Tag>
 	);
 }
 
@@ -346,27 +353,49 @@ export function Pages(props: {
 	);
 }
 
+/** What a map's own attributes say about showing it; the server is not asked about them. */
+const LOOK_ATTRIBUTES = ["width", "align"];
+
 /**
- * A picture of the features a map's attributes match, framed on them; clicking it opens the map
- * there. `alt` says what the picture is for (default: the filter).
+ * A picture of part of the map: framed on the features the attributes match, or on the area they
+ * name. Clicking it opens the map there. `alt` says what the picture is for (default: the filter);
+ * `width`, `align` and a caption make it a figure like a picture's.
  */
 export function MapPicture(props: {
 	attributes: Record<string, string>;
 	alt?: string;
+	caption?: ComponentChildren;
 	context?: MarkupContext;
 }) {
 	const { attributes, context } = props;
+	const query = useMemo(
+		() =>
+			Object.fromEntries(
+				Object.entries(attributes).filter(
+					([k]) => !LOOK_ATTRIBUTES.includes(k),
+				),
+			),
+		[attributes],
+	);
+	const look = pictureOptions(
+		LOOK_ATTRIBUTES.filter((k) => attributes[k])
+			.map((k) => `${k}="${attributes[k]}"`)
+			.join(" "),
+	);
 	const { data, error, loading } = useDirectiveData<MapDirectiveData>(
 		"map",
-		attributes,
+		query,
 		loaderOf(context),
 	);
-	if (error) return <Failure error={error} editor={context?.editorMode} />;
-	if (!data) return loading ? <Waiting /> : null;
-	if (!data.imageUrl || !data.mapUrl)
-		return <div class="wiki-directive-note">Nothing on the map matches.</div>;
-	return (
-		<div class="wiki-directive wiki-map">
+	let content: ComponentChildren;
+	if (error) content = <Failure error={error} editor={context?.editorMode} />;
+	else if (!data) content = loading ? <Waiting /> : null;
+	else if (!data.imageUrl || !data.mapUrl)
+		content = (
+			<div class="wiki-directive-note">Nothing on the map matches.</div>
+		);
+	else
+		content = (
 			<AppLink href={data.mapUrl} context={context} class="wiki-map-link">
 				<img
 					class="wiki-map-image"
@@ -375,6 +404,35 @@ export function MapPicture(props: {
 					loading="lazy"
 				/>
 			</AppLink>
-		</div>
+		);
+	return (
+		<figure
+			class={`wiki-directive wiki-map wiki-figure align-${look?.align ?? "none"}`}
+			style={look?.width ? { width: look.width } : undefined}
+		>
+			{content}
+			{props.caption && <figcaption>{props.caption}</figcaption>}
+		</figure>
 	);
+}
+
+/** A number in the text: how many features or pages match. */
+export function Count(props: {
+	attributes: Record<string, string>;
+	context?: MarkupContext;
+}) {
+	const { attributes, context } = props;
+	const { data, error, loading } = useDirectiveData<CountDirectiveData>(
+		"count",
+		attributes,
+		loaderOf(context),
+	);
+	if (error)
+		return context?.editorMode ? (
+			<Failure error={error} editor inline />
+		) : (
+			<span class="wiki-count">?</span>
+		);
+	if (!data) return <span class="wiki-count">{loading ? "…" : ""}</span>;
+	return <span class="wiki-count">{data.count.toLocaleString("en-GB")}</span>;
 }
