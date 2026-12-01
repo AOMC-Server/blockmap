@@ -1,5 +1,6 @@
 import {
 	createFileFolderSchema,
+	type FileConflictMode,
 	fileGrantSchema,
 	fileTreeQuerySchema,
 	fileUploadQuerySchema,
@@ -9,7 +10,7 @@ import {
 	updateFileFolderSchema,
 } from "@blockmap/shared";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { requireUser, userOf } from "../auth/session";
 import type { Db } from "../db/client";
@@ -116,6 +117,121 @@ const dropUnused = (c: Ctx, hashes: string[]) =>
 		c.var.svc.files.removeUnused(hashes, (h) => hashUsed(c.var.db, h)),
 	);
 
+/**
+ * Receives the request body as a file called `name` in a folder (null: the top), as
+ * `PUT /api/files/upload` does: the checks of size, quota and rate, then the store. The caller
+ * checks who may write there.
+ */
+export async function storeUpload(
+	c: Context<AppEnv>,
+	opts: {
+		user: { id: string };
+		folderId: number | null;
+		name: string;
+		onConflict: FileConflictMode;
+		maxBytes: number;
+	},
+): Promise<Response> {
+	const { db, env, svc } = c.var;
+	const { user } = opts;
+	const length = c.req.header("content-length");
+	const declared = Number(length);
+	if (!length || !Number.isSafeInteger(declared) || declared < 0)
+		return c.json({ error: "Content-Length is required" }, 411);
+	if (declared > opts.maxBytes) return c.json({ error: "file too large" }, 413);
+	if (!svc.limiter.hit(user.id))
+		return c.json({ error: "too many uploads, slow down" }, 429);
+	const release = svc.files.reserve(
+		declared,
+		filesUsage(db).bytes,
+		env.FILES_QUOTA_BYTES,
+	);
+	if (!release)
+		return c.json({ error: "File library storage quota exceeded" }, 507);
+
+	let received: Received | null = null;
+	try {
+		try {
+			received = await svc.files.receive(c.req.raw.body, declared);
+		} catch (err) {
+			if (err instanceof TooLargeError)
+				return c.json({ error: "more data than Content-Length" }, 400);
+			if ((err as { name?: string }).name === "AbortError")
+				return c.json({ error: "the upload was cut short" }, 400);
+			if ((err as { code?: string }).code === "ENOSPC")
+				return c.json({ error: "the server's disk is full" }, 507);
+			throw err;
+		}
+		if (received.bytes !== declared)
+			return c.json({ error: "the upload was cut short" }, 400);
+
+		const got = received;
+		const outcome = await svc.files.exclusive(async () => {
+			await svc.files.place(got);
+			const result = atomically(db, (tx) => {
+				const folder = folderPathById(tx, opts.folderId);
+				if (!folder) return { error: "gone" as const };
+				const now = Date.now();
+				const clash = findChild(tx, opts.folderId, opts.name);
+				if (clash?.kind === "file" && opts.onConflict === "replace") {
+					const row = tx
+						.update(fileEntries)
+						.set({
+							hash: got.hash,
+							bytes: got.bytes,
+							uploadedBy: user.id,
+							updatedAt: now,
+						})
+						.where(eq(fileEntries.id, clash.row.id))
+						.returning()
+						.get();
+					return { row, chain: folder.chain, old: clash.row.hash };
+				}
+				let name = opts.name;
+				if (clash) {
+					if (opts.onConflict !== "rename")
+						return { error: "taken" as const, kind: clash.kind };
+					for (let n = 2; !nameFree(tx, opts.folderId, name); n++)
+						name = numberedFileName(opts.name, n);
+				}
+				const row = tx
+					.insert(fileEntries)
+					.values({
+						folderId: opts.folderId,
+						name,
+						hash: got.hash,
+						bytes: got.bytes,
+						uploadedBy: user.id,
+						createdAt: now,
+						updatedAt: now,
+					})
+					.returning()
+					.get();
+				return { row, chain: folder.chain, old: null };
+			});
+			const unused = "error" in result ? [got.hash] : [result.old ?? ""];
+			await svc.files.removeUnused(unused, (h) => hashUsed(db, h));
+			return result;
+		});
+
+		if ("error" in outcome) {
+			return outcome.error === "gone"
+				? c.json({ error: "folder not found" }, 404)
+				: c.json({ error: TAKEN, conflict: outcome.kind }, 409);
+		}
+		return c.json(
+			{
+				file: entryJson(c, outcome.row, outcome.chain, uploaderOf(db, user.id)),
+				replaced: outcome.old !== null,
+			},
+			201,
+		);
+	} finally {
+		release();
+		if (received) await svc.files.discard(received);
+	}
+}
+
 export const fileRoutes = new Hono<AppEnv>()
 	.use(requireUser)
 	.get(
@@ -212,7 +328,7 @@ export const fileRoutes = new Hono<AppEnv>()
 		}),
 		validate("query", fileUploadQuerySchema),
 		async (c) => {
-			const { db, env, svc } = c.var;
+			const { db, env } = c.var;
 			const user = userOf(c);
 			const query = c.req.valid("query");
 			const target = resolveFolder(db, splitFilePath(query.path));
@@ -239,108 +355,13 @@ export const fileRoutes = new Hono<AppEnv>()
 				);
 			}
 
-			const length = c.req.header("content-length");
-			const declared = Number(length);
-			if (!length || !Number.isSafeInteger(declared) || declared < 0)
-				return c.json({ error: "Content-Length is required" }, 411);
-			if (declared > env.MAX_FILE_BYTES)
-				return c.json({ error: "file too large" }, 413);
-			if (!svc.limiter.hit(user.id))
-				return c.json({ error: "too many uploads, slow down" }, 429);
-			const release = svc.files.reserve(
-				declared,
-				filesUsage(db).bytes,
-				env.FILES_QUOTA_BYTES,
-			);
-			if (!release)
-				return c.json({ error: "File library storage quota exceeded" }, 507);
-
-			let received: Received | null = null;
-			try {
-				try {
-					received = await svc.files.receive(c.req.raw.body, declared);
-				} catch (err) {
-					if (err instanceof TooLargeError)
-						return c.json({ error: "more data than Content-Length" }, 400);
-					if ((err as { name?: string }).name === "AbortError")
-						return c.json({ error: "the upload was cut short" }, 400);
-					if ((err as { code?: string }).code === "ENOSPC")
-						return c.json({ error: "the server's disk is full" }, 507);
-					throw err;
-				}
-				if (received.bytes !== declared)
-					return c.json({ error: "the upload was cut short" }, 400);
-
-				const got = received;
-				const outcome = await svc.files.exclusive(async () => {
-					await svc.files.place(got);
-					const result = atomically(db, (tx) => {
-						const folder = folderPathById(tx, folderId);
-						if (!folder) return { error: "gone" as const };
-						const now = Date.now();
-						const clash = findChild(tx, folderId, query.name);
-						if (clash?.kind === "file" && query.onConflict === "replace") {
-							const row = tx
-								.update(fileEntries)
-								.set({
-									hash: got.hash,
-									bytes: got.bytes,
-									uploadedBy: user.id,
-									updatedAt: now,
-								})
-								.where(eq(fileEntries.id, clash.row.id))
-								.returning()
-								.get();
-							return { row, chain: folder.chain, old: clash.row.hash };
-						}
-						let name = query.name;
-						if (clash) {
-							if (query.onConflict !== "rename")
-								return { error: "taken" as const, kind: clash.kind };
-							for (let n = 2; !nameFree(tx, folderId, name); n++)
-								name = numberedFileName(query.name, n);
-						}
-						const row = tx
-							.insert(fileEntries)
-							.values({
-								folderId,
-								name,
-								hash: got.hash,
-								bytes: got.bytes,
-								uploadedBy: user.id,
-								createdAt: now,
-								updatedAt: now,
-							})
-							.returning()
-							.get();
-						return { row, chain: folder.chain, old: null };
-					});
-					const unused = "error" in result ? [got.hash] : [result.old ?? ""];
-					await svc.files.removeUnused(unused, (h) => hashUsed(db, h));
-					return result;
-				});
-
-				if ("error" in outcome) {
-					return outcome.error === "gone"
-						? c.json({ error: "folder not found" }, 404)
-						: c.json({ error: TAKEN, conflict: outcome.kind }, 409);
-				}
-				return c.json(
-					{
-						file: entryJson(
-							c,
-							outcome.row,
-							outcome.chain,
-							uploaderOf(db, user.id),
-						),
-						replaced: outcome.old !== null,
-					},
-					201,
-				);
-			} finally {
-				release();
-				if (received) await svc.files.discard(received);
-			}
+			return storeUpload(c, {
+				user,
+				folderId,
+				name: query.name,
+				onConflict: query.onConflict,
+				maxBytes: env.MAX_FILE_BYTES,
+			});
 		},
 	)
 	.post(

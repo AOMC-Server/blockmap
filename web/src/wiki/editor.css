@@ -363,6 +363,12 @@
 	min-width: 0;
 }
 
+.editor-prop-value {
+	display: flex;
+	gap: 6px;
+	min-width: 0;
+}
+
 .editor-prop-error {
 	grid-column: 1 / -1;
 	margin: -2px 0 0;
@@ -927,4 +933,112 @@
 .page-root .block-builder .segmented-set,
 .modal .block-builder .segmented-set {
 	margin: 0;
+}
+
+/* The picture dialog: a drop zone, the wiki's pictures as tiles, then the chosen one. */
+.picture-dialog {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.picture-drop {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 18px 12px;
+	text-align: center;
+	background: var(--well);
+	border: 2px dashed var(--s4);
+	border-radius: var(--radius);
+}
+
+.picture-drop.dragging {
+	border-color: var(--accent-hi);
+	background: color-mix(in srgb, var(--accent) 15%, var(--well));
+}
+
+.page-root .picture-drop p,
+.modal .picture-drop p {
+	margin: 0;
+}
+
+.picture-library-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px 12px;
+	margin: 0 0 8px;
+}
+
+.picture-library-head input {
+	width: min(100%, 240px);
+}
+
+.picture-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+	gap: 8px;
+	max-height: 260px;
+	margin: 0;
+	padding: 2px;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.page-root .picture-tile,
+.modal .picture-tile {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 100%;
+	padding: 4px;
+	font-size: 12px;
+	text-align: left;
+	background: var(--s2);
+	border: 2px solid transparent;
+	border-radius: var(--radius-sm);
+}
+
+.picture-tile img {
+	width: 100%;
+	height: 76px;
+	object-fit: cover;
+	background: var(--well);
+}
+
+.picture-tile span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.page-root .picture-tile.selected,
+.modal .picture-tile.selected {
+	border-color: var(--accent-hi);
+}
+
+.picture-path > summary {
+	cursor: pointer;
+	font-size: 13px;
+	color: var(--muted);
+}
+
+.picture-path input {
+	margin-top: 6px;
+}
+
+.picture-chosen {
+	display: grid;
+	grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+	gap: 14px;
+	align-items: start;
+}
+
+@media (max-width: 560px) {
+	.picture-chosen {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }

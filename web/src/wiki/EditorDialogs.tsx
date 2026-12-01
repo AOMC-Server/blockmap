@@ -1,7 +1,15 @@
 import { Field, Modal, Segmented } from "@aomc-server/block-ui";
+import { useAsync, useDebounced } from "@aomc-server/block-ui/hooks";
 import { plainText, slugOf } from "@blockmap/shared/wiki";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { libraryPicturePath, type PictureLook } from "./blocks";
+import {
+	altFromName,
+	IMAGE_ACCEPT,
+	imageFiles,
+	listImages,
+	uploadImage,
+} from "./images";
 import { libraryImageSrc } from "./links";
 import { usePageSearch } from "./pageSearch";
 import "./editor.css";
@@ -141,34 +149,101 @@ export function WikiLinkDialog(props: {
 }
 
 /**
- * A picture from the file library: its path (`/files/…`, or without the `/files`), and what it
- * shows, for people who can't see it. The preview is the picture as the page will show it.
+ * A picture for the page: one uploaded now (chosen, dropped or pasted), one of the wiki's
+ * pictures, or (for other files of the library) one by its path; then what it shows, for people
+ * who can't see it, and its size, place and caption. `pictureOnly` leaves out size, place and
+ * caption (the page's own picture).
  */
 export function ImageDialog(props: {
 	onInsert: (url: string, alt: string, look: PictureLook) => void;
 	onClose: () => void;
+	pictureOnly?: boolean;
+	title?: string;
 }) {
-	const [path, setPath] = useState("");
+	const [url, setUrl] = useState<string | null>(null);
 	const [alt, setAlt] = useState("");
 	const [look, setLook] = useState<PictureLook>({});
-	const url = libraryPicturePath(path);
+	const [path, setPath] = useState("");
+	const [uploading, setUploading] = useState<number | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	const [query, setQuery] = useState("");
+	const [dragging, setDragging] = useState(false);
+	const shownQuery = useDebounced(query.trim(), 250);
+	const [tick, setTick] = useState(0);
+	const images = useAsync(() => listImages(shownQuery), [shownQuery, tick]);
 	const src = url === null ? null : libraryImageSrc(url, location.origin);
+	const fileInput = useRef<HTMLInputElement>(null);
+	const dropZone = useRef<HTMLElement>(null);
+
+	const upload = async (file: File) => {
+		setError(null);
+		setUploading(0);
+		const res = await uploadImage(file, setUploading);
+		setUploading(null);
+		if (!res.ok) {
+			setError(res.error);
+			return;
+		}
+		setUrl(res.image.url);
+		if (alt === "") setAlt(altFromName(res.image.name));
+		setTick((n) => n + 1);
+	};
+
+	// Dropping a picture on the zone uploads it.
+	useEffect(() => {
+		const el = dropZone.current;
+		if (!el) return;
+		const over = (e: DragEvent) => {
+			e.preventDefault();
+			setDragging(true);
+		};
+		const leave = () => setDragging(false);
+		const drop = (e: DragEvent) => {
+			e.preventDefault();
+			setDragging(false);
+			const file = imageFiles(e.dataTransfer?.files)[0];
+			if (file) void upload(file);
+		};
+		el.addEventListener("dragover", over);
+		el.addEventListener("dragleave", leave);
+		el.addEventListener("drop", drop);
+		return () => {
+			el.removeEventListener("dragover", over);
+			el.removeEventListener("dragleave", leave);
+			el.removeEventListener("drop", drop);
+		};
+	});
+
+	// Pasting a picture anywhere in the dialog uploads it.
+	useEffect(() => {
+		const onPaste = (e: ClipboardEvent) => {
+			const file = imageFiles(e.clipboardData?.files)[0];
+			if (!file) return;
+			e.preventDefault();
+			void upload(file);
+		};
+		document.addEventListener("paste", onPaste);
+		return () => document.removeEventListener("paste", onPaste);
+	});
+
 	const insert = () => {
 		if (url !== null) props.onInsert(url, alt, look);
 	};
+
 	return (
 		<Modal
-			title="Picture from the file library"
+			title={props.title ?? "Picture"}
+			wide
 			onClose={props.onClose}
 			footer={
 				<>
 					<button
 						type="button"
 						class="btn primary"
-						disabled={url === null}
+						disabled={url === null || uploading !== null}
 						onClick={insert}
 					>
-						Insert picture
+						{props.pictureOnly ? "Use picture" : "Insert picture"}
 					</button>
 					<button type="button" class="btn" onClick={props.onClose}>
 						Cancel
@@ -176,59 +251,135 @@ export function ImageDialog(props: {
 				</>
 			}
 		>
-			<form
-				class="block-builder"
-				onSubmit={(e) => {
-					e.preventDefault();
-					insert();
-				}}
-			>
-				<Field
-					label="File"
-					hint={
-						<>
-							A file in the library, such as{" "}
-							<code>/files/wiki-images/spawn.png</code>. Find or upload files in{" "}
-							<a href="/files/" target="_blank" rel="noopener">
-								Files
-							</a>
-							.
-						</>
-					}
+			<div class="block-builder picture-dialog">
+				<section
+					ref={dropZone}
+					aria-label="Upload a picture"
+					class={dragging ? "picture-drop dragging" : "picture-drop"}
 				>
+					{uploading !== null ? (
+						<p>Uploading… {Math.round(uploading * 100)}%</p>
+					) : (
+						<>
+							<p>
+								<strong>Drop a picture here</strong> or paste one
+							</p>
+							<button
+								type="button"
+								class="btn small"
+								onClick={() => fileInput.current?.click()}
+							>
+								Choose a file…
+							</button>
+							<p class="hint">
+								PNG, JPEG, GIF, WebP or AVIF. It goes in the library's Wiki
+								folder, where everyone can see it.
+							</p>
+						</>
+					)}
+					<input
+						ref={fileInput}
+						type="file"
+						accept={IMAGE_ACCEPT}
+						hidden
+						onChange={(e) => {
+							const file = e.currentTarget.files?.[0];
+							e.currentTarget.value = "";
+							if (file) void upload(file);
+						}}
+					/>
+				</section>
+				{error && (
+					<p class="error-text" role="alert">
+						{error}
+					</p>
+				)}
+
+				<div class="picture-library">
+					<div class="picture-library-head">
+						<span class="label">Or one of the wiki's pictures</span>
+						<input
+							type="search"
+							value={query}
+							placeholder="Search by name"
+							aria-label="Search the wiki's pictures"
+							onInput={(e) => setQuery(e.currentTarget.value)}
+						/>
+					</div>
+					{images.error && <p class="error-text">{images.error}</p>}
+					{images.data?.length === 0 && (
+						<p class="muted">
+							{shownQuery ? "No picture has that name." : "No pictures yet."}
+						</p>
+					)}
+					{images.data && images.data.length > 0 && (
+						<ul class="picture-grid">
+							{images.data.map((img) => (
+								<li key={img.id}>
+									<button
+										type="button"
+										class={
+											img.url === url
+												? "plain picture-tile selected"
+												: "plain picture-tile"
+										}
+										aria-pressed={img.url === url}
+										title={img.name}
+										onClick={() => {
+											setUrl(img.url);
+											if (alt === "") setAlt(altFromName(img.name));
+										}}
+									>
+										<img src={img.url} alt="" loading="lazy" />
+										<span>{img.name}</span>
+									</button>
+								</li>
+							))}
+						</ul>
+					)}
+				</div>
+
+				<details class="picture-path">
+					<summary>Another file of the library, by its path</summary>
 					<input
 						type="text"
 						value={path}
-						placeholder="/files/wiki-images/spawn.png"
+						placeholder="/files/folder/picture.png"
 						autocomplete="off"
 						spellcheck={false}
-						aria-invalid={path.trim() !== "" && url === null}
-						onInput={(e) => setPath(e.currentTarget.value)}
+						onInput={(e) => {
+							setPath(e.currentTarget.value);
+							setUrl(libraryPicturePath(e.currentTarget.value));
+						}}
 					/>
-				</Field>
-				{path.trim() !== "" && url === null && (
-					<p class="error-text" role="alert">
-						That is not a file in the library. Pictures from other sites can't
-						be shown.
+					<p class="hint">
+						Only people who are logged in can see files outside the Wiki folder.
 					</p>
-				)}
+				</details>
+
 				{src !== null && (
-					<img class="picture-preview" src={src} alt="" loading="lazy" />
+					<div class="picture-chosen">
+						<img class="picture-preview" src={src} alt="" />
+						<div class="picture-chosen-fields">
+							<Field
+								label="What the picture shows"
+								hint="For people who can't see it. Keep it short."
+							>
+								<input
+									type="text"
+									value={alt}
+									maxLength={200}
+									autocomplete="off"
+									onInput={(e) => setAlt(e.currentTarget.value)}
+								/>
+							</Field>
+							{!props.pictureOnly && (
+								<PictureLookFields look={look} onChange={setLook} />
+							)}
+						</div>
+					</div>
 				)}
-				<Field
-					label="What the picture shows"
-					hint="For people who can't see it. Keep it short."
-				>
-					<input
-						type="text"
-						value={alt}
-						maxLength={200}
-						autocomplete="off"
-						onInput={(e) => setAlt(e.currentTarget.value)}
-					/>
-				</Field>
-				<PictureLookFields look={look} onChange={setLook} />
-			</form>
+			</div>
 		</Modal>
 	);
 }

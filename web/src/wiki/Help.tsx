@@ -146,13 +146,15 @@ function Basics() {
 					links to it. A feature linked to a page has no popup text of its own.
 				</li>
 				<li>
-					<strong>Pictures.</strong>{" "}
-					<code>![What it shows](/files/folder/picture.png)</code> shows a
-					picture from the file library. Text in quotes after the address is its
-					caption, and <code>{"{width=50% align=right}"}</code> after it sizes
-					it (pixels or a share of the column) and places it (left, right or
-					center; the text runs beside left and right). The Picture button sets
-					all of these. Pictures from other websites are not loaded.
+					<strong>Pictures.</strong> The editor's Picture button, or pasting or
+					dropping a picture in the text, adds one: it is kept in the file
+					library's Wiki folder, where everyone can see it. In the text a
+					picture is <code>![What it shows](/files/Wiki/picture.png)</code>.
+					Text in quotes after the address is its caption, and{" "}
+					<code>{"{width=50% align=right}"}</code> after it sizes it (pixels or
+					a share of the column) and places it (left, right or center; the text
+					runs beside left and right). The Picture button sets all of these.
+					Pictures from other websites are not loaded.
 				</li>
 				<li>
 					<strong>Unsaved text</strong> is kept in this browser until you save

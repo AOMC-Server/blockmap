@@ -1,8 +1,8 @@
-import { videoType } from "@blockmap/shared/files";
+import { videoType, wikiImageType } from "@blockmap/shared/files";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { fileEntries } from "../db/schema";
-import { resolveEntry, shareKeyMatches } from "../files/library";
+import { inWikiFolder, resolveEntry, shareKeyMatches } from "../files/library";
 import type { AppEnv } from "../types";
 
 /** The names in a /files/… path, decoded; null when the path is not valid. */
@@ -63,7 +63,9 @@ export const fileDownloadRoutes = new Hono<AppEnv>().get(
 		const shared =
 			key !== undefined &&
 			shareKeyMatches(c.var.env.SESSION_SECRET, found.entry, key);
-		if (!c.var.user && !shared) {
+		// The wiki's pictures are for everyone who reads the wiki.
+		const wiki = inWikiFolder(found.chain);
+		if (!c.var.user && !shared && !wiki) {
 			if (key !== undefined)
 				return c.json({ error: "this share link is no longer valid" }, 403);
 			if (c.req.header("Authorization"))
@@ -78,14 +80,17 @@ export const fileDownloadRoutes = new Hono<AppEnv>().get(
 		const file = svc.files.file(entry.hash);
 		if (!(await file.exists())) return c.json({ error: "not found" }, 404);
 		const etag = `"${entry.hash}"`;
-		// Videos play in the browser unless ?download asks to save them.
-		const video =
-			c.req.query("download") === undefined ? videoType(entry.name) : null;
+		// Videos play in the browser unless ?download asks to save them; the wiki's pictures show in
+		// its pages.
+		const inline =
+			c.req.query("download") === undefined
+				? (videoType(entry.name) ?? (wiki ? wikiImageType(entry.name) : null))
+				: null;
 		const headers: Record<string, string> = {
-			"Content-Type": video ?? "application/octet-stream",
-			"Content-Disposition": contentDisposition(entry.name, video !== null),
+			"Content-Type": inline ?? "application/octet-stream",
+			"Content-Disposition": contentDisposition(entry.name, inline !== null),
 			"X-Content-Type-Options": "nosniff",
-			"Cache-Control": "private, no-cache",
+			"Cache-Control": wiki ? "public, no-cache" : "private, no-cache",
 			"Accept-Ranges": "bytes",
 			ETag: etag,
 			"Last-Modified": new Date(entry.updatedAt).toUTCString(),

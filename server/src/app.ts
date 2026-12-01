@@ -42,7 +42,8 @@ import type { AppEnv } from "./types";
 
 const isUpload = (path: string) =>
 	/^\/api\/dimensions\/[^/]+\/uploads\/?$/.test(path) ||
-	/^\/api\/files\/upload\/?$/.test(path);
+	/^\/api\/files\/upload\/?$/.test(path) ||
+	/^\/api\/wiki\/images\/?$/.test(path);
 
 /** Writes that leave the map alone: your own account and tokens, and short links. */
 const worksInMaintenance = (path: string) =>

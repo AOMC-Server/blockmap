@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { fileNameKey, fileUrl } from "@blockmap/shared";
+import { fileNameKey, fileUrl, WIKI_FILES_FOLDER } from "@blockmap/shared";
 import { and, eq, isNull, type SQLWrapper, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { fileEntries, fileFolders, fileGrants } from "../db/schema";
@@ -213,3 +213,49 @@ export const grantExists = (db: Reader, folderId: number, userId: string) =>
 			and(eq(fileGrants.folderId, folderId), eq(fileGrants.userId, userId)),
 		)
 		.get() !== undefined;
+
+/** Whether a folder path is in the wiki's folder (or is it): its contents are public. */
+export const inWikiFolder = (chain: readonly FolderRow[]) =>
+	chain[0] !== undefined &&
+	chain[0].parentId === null &&
+	fileNameKey(chain[0].name) === fileNameKey(WIKI_FILES_FOLDER);
+
+/** The wiki's folder, made (by `userId`) when it does not exist yet. */
+export function wikiFolder(
+	db: Pick<Db, "select" | "insert" | "all">,
+	userId: string,
+): FolderRow {
+	const found = childFolders(db, null).find(
+		(f) => fileNameKey(f.name) === fileNameKey(WIKI_FILES_FOLDER),
+	);
+	if (found) return found;
+	return db
+		.insert(fileFolders)
+		.values({
+			parentId: null,
+			name: WIKI_FILES_FOLDER,
+			description:
+				"Pictures for the wiki. Anyone can see these files, without logging in; any editor can add to them from the wiki's editor.",
+			createdBy: userId,
+		})
+		.returning()
+		.get();
+}
+
+/** Every file in the wiki's folder and the folders in it, newest first, with its folder path. */
+export function wikiFiles(
+	db: Reader,
+): { entry: EntryRow; chain: FolderRow[] }[] {
+	const top = childFolders(db, null).find(
+		(f) => fileNameKey(f.name) === fileNameKey(WIKI_FILES_FOLDER),
+	);
+	if (!top) return [];
+	const out: { entry: EntryRow; chain: FolderRow[] }[] = [];
+	const visit = (chain: FolderRow[]) => {
+		const id = chain.at(-1)?.id ?? null;
+		for (const entry of childEntries(db, id)) out.push({ entry, chain });
+		for (const f of childFolders(db, id)) visit([...chain, f]);
+	};
+	visit([top]);
+	return out.sort((a, b) => b.entry.createdAt - a.entry.createdAt);
+}

@@ -188,3 +188,28 @@ export const fileGrantSchema = z.object({
 			),
 		),
 });
+
+/**
+ * The folder of the library that holds the wiki's pictures (at the top). Anyone may download what
+ * is in it, without a login, so pages show their pictures to everyone; any editor may add to it.
+ */
+export const WIKI_FILES_FOLDER = "Wiki";
+
+/** Pictures the wiki takes, by extension, with their type. SVG is left out: it can carry scripts. */
+export const WIKI_IMAGE_TYPES: Readonly<Record<string, string>> = {
+	png: "image/png",
+	jpg: "image/jpeg",
+	jpeg: "image/jpeg",
+	gif: "image/gif",
+	webp: "image/webp",
+	avif: "image/avif",
+};
+
+/** The largest picture the wiki takes. */
+export const MAX_WIKI_IMAGE_BYTES = 15 * 1024 * 1024;
+
+/** The type of a wiki picture from its name, or null when it is not one the wiki takes. */
+export function wikiImageType(name: string): string | null {
+	const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+	return ext ? (WIKI_IMAGE_TYPES[ext] ?? null) : null;
+}

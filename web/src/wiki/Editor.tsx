@@ -31,6 +31,7 @@ import {
 	type Trigger,
 } from "./autocomplete";
 import { BlockBuilder, type BuildableName } from "./BlockBuilder";
+import { pictureSource } from "./blocks";
 import { Content } from "./Content";
 import { DiffView } from "./Diff";
 import { useWikiPage, wikiWritable } from "./data";
@@ -39,6 +40,7 @@ import { ImageDialog, WikiLinkDialog } from "./EditorDialogs";
 import { EditorToolbar, type ToolAction } from "./EditorToolbar";
 import { WikiFrame, WikiLink } from "./Frame";
 import { readFrontMatter } from "./frontMatter";
+import { altFromName, imageFiles, nameOf, uploadImage } from "./images";
 import { reloadWiki, wikiTick } from "./live";
 import { PropertiesForm } from "./PropertiesForm";
 import { type DirectiveDefinition, directiveDefinitions } from "./registry";
@@ -418,6 +420,32 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		setActive(0);
 	};
 
+	/**
+	 * Pictures pasted or dropped in the text: each goes to the wiki's pictures, with a note in the
+	 * text where it will be while it uploads, which becomes the picture.
+	 */
+	const uploadInto = async (files: File[]) => {
+		for (const file of files) {
+			const marker = `![Uploading ${nameOf(file)}…]()`;
+			run((s) => insertInline(s, marker));
+			const res = await uploadImage(file);
+			const el = area.current;
+			if (!el) return;
+			const at = el.value.indexOf(marker);
+			if (at < 0) continue;
+			const md = res.ok
+				? pictureSource(res.image.url, altFromName(res.image.name))
+				: "";
+			const caret = at + md.length;
+			applyToSource(el, {
+				text: el.value.slice(0, at) + md + el.value.slice(at + marker.length),
+				start: caret,
+				end: caret,
+			});
+			if (!res.ok) showNotice(res.error, "error");
+		}
+	};
+
 	const onSourceKey = (e: KeyboardEvent) => {
 		const mod = e.ctrlKey || e.metaKey;
 		if (mod && !e.altKey) {
@@ -761,6 +789,20 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 										)
 									}
 									onKeyDown={(e) => onSourceKey(e)}
+									onPaste={(e) => {
+										const files = imageFiles(e.clipboardData?.files);
+										if (files.length === 0) return;
+										e.preventDefault();
+										void uploadInto(files);
+									}}
+									onDrop={(e) => {
+										const files = imageFiles(e.dataTransfer?.files);
+										if (files.length === 0) return;
+										e.preventDefault();
+										const el = e.currentTarget;
+										el.focus();
+										void uploadInto(files);
+									}}
 								/>
 								{choices.length > 0 && (
 									<div
@@ -822,8 +864,9 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 					</div>
 					<p id={hintId} class="hint editor-source-hint">
 						Markdown. Type <code>[[</code> to link a page and <code>:</code> to
-						add a block. Ctrl+B, Ctrl+I and Ctrl+K format the selection; Enter
-						continues a list and Tab indents it.
+						add a block; paste or drop a picture to add it. Ctrl+B, Ctrl+I and
+						Ctrl+K format the selection; Enter continues a list and Tab indents
+						it.
 					</p>
 				</section>
 

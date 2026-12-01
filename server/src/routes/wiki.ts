@@ -1,4 +1,10 @@
-import { MINUTE } from "@blockmap/shared";
+import {
+	fileNameProblem,
+	MAX_WIKI_IMAGE_BYTES,
+	MINUTE,
+	normalizeFileName,
+	wikiImageType,
+} from "@blockmap/shared";
 import { normalizeTitle, slugKey, slugOf } from "@blockmap/shared/wiki";
 import {
 	createWikiPageSchema,
@@ -42,6 +48,7 @@ import {
 	pagesDirective,
 	visibleLayerIdsOf,
 } from "../directives";
+import { urlOf, wikiFiles, wikiFolder } from "../files/library";
 import { doc } from "../openapi";
 import { type Viewer as LinkViewer, linkedSubjects } from "../pageLinks";
 import {
@@ -57,6 +64,7 @@ import { canEdit, canManage, canModerate } from "../permissions";
 import { clientKey } from "../ratelimit";
 import type { AppEnv, User } from "../types";
 import { validate } from "../validate";
+import { storeUpload } from "./files";
 import { parseId } from "./util";
 
 /** The answer when a client asks for wiki lookups faster than the limit allows. */
@@ -254,6 +262,86 @@ function directiveKey(
 }
 
 export const wikiRoutes = new Hono<AppEnv>()
+	.get(
+		"/images",
+		doc({
+			tag: "Wiki",
+			summary: "The wiki's pictures",
+			description:
+				"Logged-in users. The pictures in the file library's `Wiki` folder (and the folders in it), newest first, at most 300: `name`, `url` (anyone can load it), `bytes`, `createdAt`, who uploaded it. `q` keeps those whose name has it.",
+			query: { q: "Part of the name (optional)" },
+			login: true,
+		}),
+		requireUser,
+		(c) => {
+			const q = (c.req.query("q") ?? "").trim().toLowerCase();
+			const images = wikiFiles(c.var.db)
+				.filter(
+					({ entry }) =>
+						wikiImageType(entry.name) !== null &&
+						(q === "" || entry.name.toLowerCase().includes(q)),
+				)
+				.slice(0, 300)
+				.map(({ entry, chain }) => ({
+					id: entry.id,
+					name: entry.name,
+					url: urlOf(chain, entry.name),
+					bytes: entry.bytes,
+					createdAt: entry.createdAt,
+					uploadedBy: entry.uploadedBy,
+				}));
+			return c.json({ images });
+		},
+	)
+	.put(
+		"/images",
+		doc({
+			tag: "Wiki",
+			summary: "Add a picture to the wiki",
+			description: [
+				"Any editor; tokens need the `wiki` scope. Send the picture's bytes as the body (not multipart) with a `Content-Length`, and its file name as `name`. It goes in the file library's `Wiki` folder (made when needed), where anyone can load it without a login; a name that is taken gets a number (`spawn (2).png`). PNG, JPEG, GIF, WebP and AVIF, at most 15 MB.",
+				"",
+				"Answers 201 with `file` (its `url` is what a page uses: `![what it shows](url)`).",
+			].join("\n"),
+			query: { name: "The picture's file name, like spawn.png" },
+			ok: { 201: "Stored" },
+			fails: [400, 403, 411, 413, 429, 507],
+			login: true,
+			requestBody: {
+				required: true,
+				content: {
+					"application/octet-stream": {
+						schema: { type: "string", format: "binary" },
+					},
+				},
+			},
+		}),
+		requireUser,
+		async (c) => {
+			const { db, role } = c.var;
+			const user = userOf(c);
+			if (!canEdit(role)) return c.json({ error: "forbidden" }, 403);
+			const name = normalizeFileName((c.req.query("name") ?? "").trim());
+			const problem = fileNameProblem(name);
+			if (problem) return c.json({ error: problem }, 400);
+			if (!wikiImageType(name))
+				return c.json(
+					{
+						error:
+							"The wiki takes pictures: PNG, JPEG, GIF, WebP or AVIF files.",
+					},
+					400,
+				);
+			const folder = db.transaction((tx) => wikiFolder(tx, user.id));
+			return storeUpload(c, {
+				user,
+				folderId: folder.id,
+				name,
+				onConflict: "rename",
+				maxBytes: Math.min(MAX_WIKI_IMAGE_BYTES, c.var.env.MAX_FILE_BYTES),
+			});
+		},
+	)
 	.get(
 		"/pages",
 		doc({

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { ImageDialog } from "./EditorDialogs";
 import {
 	isPropertyKey,
 	normalizeKey,
@@ -29,6 +30,7 @@ export function PropertiesForm(props: {
 		readFrontMatter(body).properties.map(newRow),
 	);
 	const listId = useId();
+	const [picking, setPicking] = useState<number | null>(null);
 	const idBase = useId();
 
 	// The source changed by other means (typing in it): show what it now says. The rows typed here
@@ -106,17 +108,28 @@ export function PropertiesForm(props: {
 												change(row.id, { key: e.currentTarget.value })
 											}
 										/>
-										<input
-											id={`${idBase}-value-${row.id}`}
-											type="text"
-											value={row.value}
-											placeholder={HINTS[key] ?? "text"}
-											aria-label={`Value of ${key || "the property"}`}
-											autocomplete="off"
-											onInput={(e) =>
-												change(row.id, { value: e.currentTarget.value })
-											}
-										/>
+										<div class="editor-prop-value">
+											<input
+												id={`${idBase}-value-${row.id}`}
+												type="text"
+												value={row.value}
+												placeholder={HINTS[key] ?? "text"}
+												aria-label={`Value of ${key || "the property"}`}
+												autocomplete="off"
+												onInput={(e) =>
+													change(row.id, { value: e.currentTarget.value })
+												}
+											/>
+											{key === "image" && (
+												<button
+													type="button"
+													class="btn small"
+													onClick={() => setPicking(row.id)}
+												>
+													Choose…
+												</button>
+											)}
+										</div>
 										<button
 											type="button"
 											class="btn small"
@@ -154,14 +167,17 @@ export function PropertiesForm(props: {
 					+ image
 				</button>
 			</div>
-			<p class="muted editor-props-note">
-				Pictures come from the file library. Open{" "}
-				<a href="/files/" target="_blank" rel="noopener">
-					Files
-				</a>{" "}
-				to find or upload one, then copy its path (the address after{" "}
-				<code>/files</code>).
-			</p>
+			{picking !== null && (
+				<ImageDialog
+					title="The page's picture"
+					pictureOnly
+					onClose={() => setPicking(null)}
+					onInsert={(url) => {
+						change(picking, { value: url });
+						setPicking(null);
+					}}
+				/>
+			)}
 		</section>
 	);
 }
