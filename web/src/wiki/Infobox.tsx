@@ -18,7 +18,6 @@ import { AppLink } from "./AppLink";
 import type { MarkupContext } from "./context";
 import { wikiWritable } from "./data";
 import { LayerLink } from "./dataDirectives";
-import { openLinkDialog } from "./dialogs";
 import type { Layer, OnMap } from "./linked";
 import { libraryImageSrc } from "./links";
 import { reloadWiki } from "./live";
@@ -72,10 +71,7 @@ export function Infobox(props: {
 	const linkable = page !== null && !page.deleted && wikiWritable.value;
 	const linked = onMap?.linked.data ?? null;
 	const showLinked =
-		page !== null &&
-		onMap !== null &&
-		linked !== null &&
-		(countOf(linked) > 0 || linkable);
+		page !== null && onMap !== null && linked !== null && countOf(linked) > 0;
 	if (!picture && rows.length === 0 && !showLinked && !mapLine) return null;
 
 	return (
@@ -234,11 +230,6 @@ function OnMapList(props: {
 					</div>
 				);
 			})}
-			{linkable && total === 0 && (
-				<p class="wiki-linked-empty">
-					Not on the map yet. Link a feature, layer or player.
-				</p>
-			)}
 			{total > ROWS_BEFORE_MORE && (
 				<button
 					type="button"
@@ -247,15 +238,6 @@ function OnMapList(props: {
 					onClick={() => setExpanded((open) => !open)}
 				>
 					{expanded ? "Show fewer" : `Show all ${total}`}
-				</button>
-			)}
-			{linkable && (
-				<button
-					type="button"
-					class="btn small wide wiki-link-action"
-					onClick={() => openLinkDialog(page)}
-				>
-					Link to the map…
 				</button>
 			)}
 		</section>
@@ -300,7 +282,7 @@ function UnlinkButton(props: { label: string; onClick: () => void }) {
 	return (
 		<button
 			type="button"
-			class="btn small close wiki-unlink"
+			class="plain wiki-unlink"
 			title="Remove the link to this page"
 			aria-label={`Remove the link to this page from ${props.label}`}
 			onClick={props.onClick}

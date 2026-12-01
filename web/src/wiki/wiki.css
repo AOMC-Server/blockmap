@@ -122,7 +122,14 @@
 
 .wiki-markup .wiki-image {
 	max-width: 100%;
+	max-height: 520px;
 	height: auto;
+	vertical-align: middle;
+}
+
+/* A paragraph with a picture narrows beside the infobox instead of dropping below it. */
+.wiki-markup p:has(> .wiki-image) {
+	display: flow-root;
 }
 
 /* Links to pages that don't exist yet. */
@@ -338,13 +345,23 @@
 	.wiki-search {
 		flex: 1 1 auto;
 	}
+
+	/* "Create a page" is in the Menu here. */
+	.page-root .wiki-new-page {
+		display: none;
+	}
+}
+
+/* The wiki is wider than the other pages: a sidebar, and a reading column of about 1000px. */
+.page-root:has(.wiki-layout) {
+	--page-max: 1320px;
 }
 
 /* The sidebar stands beside the content from 1100px; below, the Menu button opens the same list. */
 .wiki-layout {
 	display: grid;
 	gap: 20px;
-	max-width: 820px;
+	max-width: 1040px;
 	margin: 0 auto;
 }
 
@@ -358,7 +375,7 @@
 
 .wiki-content {
 	min-width: 0;
-	padding: 18px 20px 22px;
+	padding: 22px 32px 28px;
 	background: var(--s1);
 	border: var(--bw) solid var(--line);
 	border-radius: var(--radius);
@@ -371,80 +388,157 @@
 	}
 }
 
-.wiki-menu {
-	margin: 0 0 14px;
-}
-
 @media (min-width: 1100px) {
 	.wiki-layout {
-		grid-template-columns: 200px minmax(0, 820px);
+		grid-template-columns: 210px minmax(0, 1040px);
 		justify-content: center;
 		max-width: none;
-		gap: 32px;
+		gap: 28px;
 	}
 
+	/* The editor takes the whole width: no sidebar. */
 	.wiki-layout.wide {
-		grid-template-columns: 200px minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1fr);
 	}
 
 	.wiki-sidebar {
 		display: block;
 		position: sticky;
-		top: 80px;
+		top: 16px;
 		align-self: start;
+		max-height: calc(100dvh - 120px);
+		overflow-y: auto;
+		scrollbar-width: thin;
 	}
 
-	.wiki-menu {
+	.wiki-menu-button,
+	.wiki-menu-list {
+		display: none;
+	}
+
+	.wiki-layout.wide > .wiki-sidebar {
+		display: none;
+	}
+
+	/* The contents are in the sidebar here. */
+	.wiki-layout .wiki-content .wiki-toc {
 		display: none;
 	}
 }
 
 .wiki-menu-list {
-	margin-top: 8px;
+	margin: 0 0 18px;
+	padding: 10px 12px;
+	background: var(--s2);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
 }
 
-.wiki-nav {
-	padding: 6px;
+/* The sidebar: groups of plain links under small headings. */
+.wiki-side {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	padding: 14px 10px;
+	font-size: 14px;
 	background: var(--s1);
 	border: var(--bw) solid var(--line);
 	border-radius: var(--radius);
 	box-shadow: var(--surface-shadow);
 }
 
-.wiki-nav ul {
+/* Sections inside the page's surface are parts of it, not cards of their own. */
+.wiki-content .page-section {
+	margin: 0 0 24px;
+	padding: 0;
+	background: none;
+	border: 0;
+	box-shadow: none;
+}
+
+.wiki-side.menu {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+	gap: 12px 20px;
+	padding: 0;
+	background: none;
+	border: 0;
+	box-shadow: none;
+}
+
+.wiki-side-title {
+	margin: 0 0 6px;
+	padding: 0 10px 5px;
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+	border-bottom: 1px solid var(--s3);
+}
+
+.wiki-side ul {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 1px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.wiki-nav-link {
+.page-root .wiki-side-link {
 	display: block;
-	padding: 8px 12px;
-	font-weight: 600;
+	width: 100%;
+	padding: 5px 10px;
+	font: inherit;
+	line-height: 1.35;
+	text-align: left;
 	color: var(--text);
 	text-decoration: none;
-	border-radius: var(--radius-sm);
+	background: none;
+	border: 0;
+	border-left: 3px solid transparent;
+	border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+	cursor: pointer;
 }
 
-.wiki-nav-link:hover {
+.page-root .wiki-side-link:hover {
 	background: var(--s2);
 }
 
-.wiki-nav-link[aria-current="page"] {
-	background: var(--s3);
-	box-shadow: inset 4px 0 0 var(--accent-hi);
+.page-root .wiki-side-link[aria-current] {
+	font-weight: 700;
+	background: var(--s2);
+	border-left-color: var(--accent-hi);
 }
 
-/* The title of the page, in the big pixel face, over its tabs. */
+.page-root .wiki-side-link:focus-visible {
+	outline: 2px solid var(--accent-hi);
+	outline-offset: -2px;
+}
+
+.page-root .wiki-side-top {
+	color: var(--muted);
+}
+
+.page-root .wiki-side-depth-3 {
+	padding-left: 24px;
+	font-size: 13px;
+}
+
+.page-root .wiki-side-depth-4 {
+	padding-left: 36px;
+	font-size: 13px;
+}
+
+/* The title of the page, in the big pixel face, over the bar with its views. */
 .wiki-heading {
-	margin: 0 0 18px;
+	margin: 0 0 20px;
 }
 
 .wiki-title {
-	margin: 0 0 14px;
+	margin: 0 0 10px;
 	font-size: calc(var(--display-size) * 1.8);
 	line-height: 1.12;
 	overflow-wrap: anywhere;
@@ -456,44 +550,105 @@
 	}
 }
 
-.wiki-tabs-row {
+/* Under the title: what is on the map at the left, the views as tabs standing on the line at the right. */
+.wiki-viewbar {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
+	flex-wrap: wrap-reverse;
+	align-items: flex-end;
 	justify-content: space-between;
-	gap: 8px;
-	margin: 0 0 14px;
+	gap: 4px 16px;
+	border-bottom: 2px solid var(--line);
 }
 
-.wiki-tabs-row > .tabs {
-	margin: 0;
+.wiki-viewbar-start {
+	min-width: 0;
+	padding-bottom: 7px;
+	font-size: 14px;
+}
+
+.wiki-views {
+	display: flex;
+	align-items: flex-end;
+	margin-left: auto;
+	margin-bottom: -2px;
+}
+
+.page-root .wiki-view {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 12px 7px;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--muted);
+	text-decoration: none;
+	list-style: none;
+	cursor: pointer;
+	border-bottom: 3px solid transparent;
+}
+
+.page-root .wiki-view::-webkit-details-marker {
+	display: none;
+}
+
+.page-root .wiki-view:hover {
+	color: var(--text);
+	border-bottom-color: var(--s3);
+}
+
+.page-root .wiki-view[aria-current="page"] {
+	color: var(--text);
+	border-bottom-color: var(--accent-hi);
+}
+
+.page-root .wiki-view:focus-visible {
+	outline: 2px solid var(--accent-hi);
+	outline-offset: -2px;
+}
+
+.wiki-page-menu {
+	position: relative;
+}
+
+.wiki-page-menu > .row-menu-list {
+	right: 0;
+	left: auto;
+	min-width: 190px;
 }
 
 .row-menu-list .wiki-menu-danger {
 	color: var(--err);
 }
 
-/* Under the tabs: the tags, and what is on the map. */
-.wiki-meta {
-	display: flex;
-	flex-wrap: wrap;
+.page-root .wiki-onmap {
+	display: inline-flex;
 	align-items: center;
-	gap: 8px 16px;
-	margin: 0 0 18px;
-	font-size: 14px;
+	gap: 7px;
+	font-weight: 600;
+	color: var(--text);
+	text-decoration: none;
 }
 
-.wiki-onmap {
-	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0 6px;
-	min-height: 24px;
+.page-root .wiki-onmap:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.wiki-onmap-count {
+	font-weight: 400;
 	color: var(--muted);
 }
 
-.wiki-onmap .wiki-sep {
-	margin: 0 2px;
+.wiki-onmap-count::before {
+	content: "·";
+	margin-right: 7px;
+}
+
+.wiki-onmap-icon {
+	width: 16px;
+	height: 16px;
+	background: url("/static/icons/share.png") center / contain no-repeat;
+	image-rendering: pixelated;
 }
 
 .wiki-note,
@@ -529,6 +684,22 @@
 
 .wiki-old-revision {
 	border-left-color: var(--accent);
+}
+
+.wiki-tagbox {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+	margin: 0 0 14px;
+	padding: 8px 12px;
+	background: var(--s2);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+}
+
+.wiki-tagbox-label {
+	font-weight: 700;
 }
 
 .wiki-tags {
@@ -583,6 +754,27 @@
 		float: right;
 		width: 300px;
 		margin: 4px 0 16px 24px;
+	}
+}
+
+/* A narrow column (a phone, the side panel) reads the lead first, then the infobox, then the rest. */
+@container (max-width: 519px) {
+	.wiki-article-flow {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.wiki-article-flow > * {
+		order: 2;
+	}
+
+	.wiki-article-flow > .wiki-lead {
+		order: 0;
+		margin-bottom: 14px;
+	}
+
+	.wiki-article-flow > .wiki-infobox {
+		order: 1;
 	}
 }
 
@@ -725,14 +917,23 @@
 	border-radius: 2px;
 }
 
-/* The × of a row: small, on the name's line. */
-.btn.wiki-unlink {
+/* The × of a row: quiet until pointed at. */
+.page-root .wiki-unlink {
 	flex: none;
-	width: 24px;
-	min-height: 24px;
-	padding: 0 0 var(--depth);
-	font-size: 15px;
+	display: inline-grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	font-size: 16px;
 	line-height: 1;
+	color: var(--faint);
+	border-radius: var(--radius-sm);
+}
+
+.page-root .wiki-unlink:hover,
+.page-root .wiki-unlink:focus-visible {
+	color: var(--err);
+	background: var(--s3);
 }
 
 .wiki-linked-empty {

@@ -53,7 +53,12 @@ export function ArticleRoute(props: { slug: string }) {
 	return (
 		<WikiFrame
 			title={page.title}
-			article={{ slug: page.slug, view: "read", page }}
+			article={{
+				slug: page.slug,
+				view: "read",
+				page,
+				bar: page.deleted ? null : <OnMapLine onMap={onMap} />,
+			}}
 		>
 			{page.redirectedFrom && (
 				<p class="wiki-note">
@@ -64,7 +69,6 @@ export function ArticleRoute(props: { slug: string }) {
 				<DeletedNotice page={page} />
 			) : (
 				<>
-					<ArticleMeta page={page} onMap={onMap} />
 					<Content body={page.body} page={page} onMap={onMap} />
 					<Footer page={page} />
 				</>
@@ -73,10 +77,9 @@ export function ArticleRoute(props: { slug: string }) {
 	);
 }
 
-/** Under the tabs: the page's tags, and how many things on the map show it, with the way there. */
-function ArticleMeta(props: { page: WikiPage; onMap: OnMap }) {
-	const { page, onMap } = props;
-	const tags = propertyValues(page.properties.tags ?? "");
+/** The left of the bar under the title: how many things on the map show the page, and the way there. */
+function OnMapLine(props: { onMap: OnMap }) {
+	const { onMap } = props;
 	const linked = onMap.linked.data;
 	const summary = linked
 		? onMapSummary({
@@ -85,29 +88,36 @@ function ArticleMeta(props: { page: WikiPage; onMap: OnMap }) {
 				players: linked.players.length,
 			})
 		: null;
-	if (tags.length === 0 && summary === null) return null;
+	if (summary === null) return null;
 	return (
-		<div class="wiki-meta">
-			{tags.length > 0 && (
-				<ul class="wiki-tags" aria-label="Tags">
-					{tags.map((tag) => (
-						<li key={tag}>
-							<WikiLink href={specialHref("Tags", { tag })} class="wiki-tag">
-								{tag}
-							</WikiLink>
-						</li>
-					))}
-				</ul>
-			)}
-			{summary !== null && (
-				<span class="wiki-onmap">
-					On the map: {summary}
-					<span class="wiki-sep" aria-hidden="true">
-						·
-					</span>
-					<AppLink href={onMap.mapHref}>Show on map</AppLink>
-				</span>
-			)}
+		<AppLink
+			href={onMap.mapHref}
+			class="wiki-onmap"
+			title="Open the map with this page beside it"
+		>
+			<span class="wiki-onmap-icon" aria-hidden="true" />
+			Show on the map
+			<span class="wiki-onmap-count">{summary}</span>
+		</AppLink>
+	);
+}
+
+/** The page's tags, at its foot. */
+function Tags(props: { page: WikiPage }) {
+	const tags = propertyValues(props.page.properties.tags ?? "");
+	if (tags.length === 0) return null;
+	return (
+		<div class="wiki-tagbox">
+			<span class="wiki-tagbox-label">Tags</span>
+			<ul class="wiki-tags">
+				{tags.map((tag) => (
+					<li key={tag}>
+						<WikiLink href={specialHref("Tags", { tag })} class="wiki-tag">
+							{tag}
+						</WikiLink>
+					</li>
+				))}
+			</ul>
 		</div>
 	);
 }
@@ -187,6 +197,7 @@ function Footer(props: { page: WikiPage }) {
 	const { page } = props;
 	return (
 		<footer class="wiki-footer">
+			<Tags page={page} />
 			<p>
 				Last edited by <strong>{page.author.username}</strong>,{" "}
 				<time dateTime={new Date(page.updatedAt).toISOString()}>
@@ -212,6 +223,7 @@ function Backlinks(props: { slug: string; startOpen?: boolean }) {
 	const [open, setOpen] = useState(props.startOpen ?? false);
 	return (
 		<details
+			id="wiki-backlinks"
 			class="wiki-backlinks"
 			open={props.startOpen}
 			onToggle={(e) => setOpen(e.currentTarget.open)}

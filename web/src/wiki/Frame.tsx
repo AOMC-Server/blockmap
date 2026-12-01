@@ -1,5 +1,6 @@
 import { ErrorBox } from "@aomc-server/block-ui";
 import type { WikiPage, WikiPageListItem } from "@blockmap/shared/wikiApi";
+import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { currentMap } from "../state";
@@ -10,14 +11,9 @@ import { wikiWritable } from "./data";
 import { openNewPageDialog } from "./dialogs";
 import { MarkupInline } from "./Markup";
 import { isModifiedClick, navigate } from "./navigation";
-import {
-	pageHref,
-	parseWikiRoute,
-	type SpecialName,
-	specialHref,
-	WIKI_HOME,
-} from "./route";
+import { pageHref, specialHref } from "./route";
 import { goto, scrollToHash, wikiLocation } from "./router";
+import { WikiSidebar } from "./Sidebar";
 
 export const MAP_BACK = { href: "/", label: "Map" };
 
@@ -25,14 +21,16 @@ export const MAP_BACK = { href: "/", label: "Map" };
 export type ArticleFrame = {
 	slug: string;
 	view: ArticleView;
-	/** The live page, when it is loaded: the menu of its actions needs it. */
+	/** The live page, when it is loaded: the menu of its actions and the contents need it. */
 	page: WikiPage | null;
+	/** The left end of the bar under the title (what the page has on the map). */
+	bar?: ComponentChildren;
 };
 
 /**
  * The layout of every wiki page: the header (the way back to the map, the wiki's name, search,
  * and New page for editors), the sidebar (or the Menu on narrow screens), then the content with
- * its title and, for a page, its tabs. `wide` gives the editor the full width.
+ * its title and, for a page, its views. `wide` gives the editor the full width.
  */
 export function WikiFrame(props: {
 	title: string;
@@ -44,39 +42,31 @@ export function WikiFrame(props: {
 	useEffect(() => {
 		document.title = name ? `${props.title} · ${name}` : props.title;
 	}, [props.title, name]);
-	const [menu, setMenu] = useState(false);
 	const pathname = wikiLocation.value.pathname;
-	useEffect(() => setMenu(false), [pathname]);
+	useEffect(() => {
+		menuOpen.value = false;
+	}, [pathname]);
+	const article = props.article;
 	return (
 		<Page title="Wiki" wide back={MAP_BACK} actions={<HeaderActions />}>
 			<div class={props.wide ? "wiki-layout wide" : "wiki-layout"}>
 				<div class="wiki-sidebar">
-					<WikiNav />
+					<WikiSidebar article={article} />
 				</div>
 				<div class="wiki-content">
-					<div class="wiki-menu">
-						<button
-							type="button"
-							class="btn small"
-							aria-expanded={menu}
-							aria-controls="wiki-menu-list"
-							onClick={() => setMenu((open) => !open)}
-						>
-							Menu
-						</button>
-						{menu && (
-							<div id="wiki-menu-list" class="wiki-menu-list">
-								<WikiNav />
-							</div>
-						)}
-					</div>
+					{menuOpen.value && (
+						<div id="wiki-menu-list" class="wiki-menu-list">
+							<WikiSidebar article={article} menu />
+						</div>
+					)}
 					<header class="wiki-heading">
 						<h1 class="wiki-title">{props.title}</h1>
-						{props.article && (
+						{article && (
 							<ArticleTabs
-								slug={props.article.slug}
-								view={props.article.view}
-								page={props.article.page}
+								slug={article.slug}
+								view={article.view}
+								page={article.page}
+								start={article.bar}
 							/>
 						)}
 					</header>
@@ -87,15 +77,29 @@ export function WikiFrame(props: {
 	);
 }
 
-/** Search and, for editors, New page: the only buttons in the header. */
+/** Whether the Menu (the sidebar, on narrow screens) is open. */
+const menuOpen = signal(false);
+
+/** Search, the Menu on narrow screens, and, for editors, New page: the only buttons in the header. */
 function HeaderActions() {
 	return (
 		<>
 			<SearchBox />
+			<button
+				type="button"
+				class="btn small wiki-menu-button"
+				aria-expanded={menuOpen.value}
+				aria-controls="wiki-menu-list"
+				onClick={() => {
+					menuOpen.value = !menuOpen.value;
+				}}
+			>
+				Menu
+			</button>
 			{wikiWritable.value && (
 				<button
 					type="button"
-					class="btn small primary"
+					class="btn small primary wiki-new-page"
 					onClick={() => openNewPageDialog()}
 				>
 					New page
@@ -129,52 +133,6 @@ function SearchBox() {
 				/>
 			</form>
 		</search>
-	);
-}
-
-const NAV: { id: SpecialName | "Home"; label: string; href: string }[] = [
-	{ id: "Home", label: "Home", href: WIKI_HOME },
-	{ id: "AllPages", label: "All pages", href: specialHref("AllPages") },
-	{
-		id: "RecentChanges",
-		label: "Recent changes",
-		href: specialHref("RecentChanges"),
-	},
-	{ id: "Tags", label: "Tags", href: specialHref("Tags") },
-	{
-		id: "MissingPages",
-		label: "Missing pages",
-		href: specialHref("MissingPages"),
-	},
-	{ id: "Help", label: "Help", href: specialHref("Help") },
-];
-
-/** The wiki's sections, with the one being viewed marked. */
-function WikiNav() {
-	const loc = wikiLocation.value;
-	const route = parseWikiRoute(loc.pathname, loc.search);
-	const current =
-		route?.kind === "home"
-			? "Home"
-			: route?.kind === "special"
-				? route.name
-				: null;
-	return (
-		<nav class="wiki-nav" aria-label="Wiki">
-			<ul>
-				{NAV.map((item) => (
-					<li key={item.id}>
-						<WikiLink
-							href={item.href}
-							class="wiki-nav-link"
-							ariaCurrent={item.id === current ? "page" : undefined}
-						>
-							{item.label}
-						</WikiLink>
-					</li>
-				))}
-			</ul>
-		</nav>
 	);
 }
 

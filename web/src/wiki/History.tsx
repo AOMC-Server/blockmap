@@ -66,7 +66,6 @@ function RevisionHistory(props: {
 				/>
 			)}
 			<section class="page-section" aria-label="Revisions">
-				<h2>History</h2>
 				{history.data === null && !history.error && <Loading />}
 				{history.error && (
 					<ErrorBox message={history.error} onRetry={history.reload} />

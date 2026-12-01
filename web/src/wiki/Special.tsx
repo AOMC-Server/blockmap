@@ -12,7 +12,7 @@ import { pageHref, type SpecialName, specialHref, tagFilter } from "./route";
 const TITLES: Record<SpecialName, string> = {
 	AllPages: "All pages",
 	RecentChanges: "Recent changes",
-	MissingPages: "Missing pages",
+	MissingPages: "Wanted pages",
 	Tags: "Tags",
 	Search: "Search",
 	Help: "Help",

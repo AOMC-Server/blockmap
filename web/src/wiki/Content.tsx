@@ -74,33 +74,41 @@ export function Content(props: {
 	);
 	const nodes = parsed.tree.children;
 	const firstHeading = nodes.findIndex((n) => n.type === "heading");
-	const lead = firstHeading < 0 ? nodes : nodes.slice(0, firstHeading);
-	const rest = firstHeading < 0 ? [] : nodes.slice(firstHeading);
+	// The lead: the text before the first heading (or, with none, the first block). On a narrow
+	// column the infobox follows it, so the page starts with words rather than a box.
+	const leadEnd = firstHeading < 0 ? Math.min(1, nodes.length) : firstHeading;
+	const lead = nodes.slice(0, leadEnd);
+	const rest = nodes.slice(leadEnd);
 	const contents = parsed.sections.length >= CONTENTS_FROM;
 
 	return (
 		<div class="wiki-article">
-			<Infobox
-				page={page ?? null}
-				properties={parsed.properties}
-				sections={parsed.sections}
-				onMap={page && onMap ? onMap : null}
-				compact={compact}
-				mapLine={mapLine}
-				context={context}
-			/>
-			{contents ? (
-				<>
-					{lead.length > 0 && <Body nodes={lead} state={state} />}
+			<div class="wiki-article-flow">
+				<Infobox
+					page={page ?? null}
+					properties={parsed.properties}
+					sections={parsed.sections}
+					onMap={page && onMap ? onMap : null}
+					compact={compact}
+					mapLine={mapLine}
+					context={context}
+				/>
+				{lead.length > 0 && (
+					<Body
+						nodes={lead}
+						state={state}
+						class="wiki-lead"
+						footnotes={rest.length === 0}
+					/>
+				)}
+				{contents && (
 					<Contents
 						sections={parsed.sections}
 						onInternalLink={onInternalLink}
 					/>
-					<Body nodes={rest} state={state} footnotes />
-				</>
-			) : (
-				<Body nodes={nodes} state={state} footnotes />
-			)}
+				)}
+				{rest.length > 0 && <Body nodes={rest} state={state} footnotes />}
+			</div>
 		</div>
 	);
 }
@@ -110,10 +118,11 @@ function Body(props: {
 	nodes: readonly Nodes[];
 	state: RenderState;
 	footnotes?: boolean;
+	class?: string;
 }) {
 	const { state } = props;
 	return (
-		<div class="wiki-markup wiki-body">
+		<div class={`wiki-markup wiki-body${props.class ? ` ${props.class}` : ""}`}>
 			{renderNodes(props.nodes, state)}
 			{props.footnotes && <Footnotes state={state} />}
 		</div>

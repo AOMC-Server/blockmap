@@ -1,52 +1,57 @@
-import { Modal, type TabItem, Tabs } from "@aomc-server/block-ui";
+import { Modal } from "@aomc-server/block-ui";
 import type { WikiPage } from "@blockmap/shared/wikiApi";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { deletePage, setHomePage } from "./actions";
 import { useWikiHome, wikiOwner, wikiWritable } from "./data";
 import { openLinkDialog } from "./dialogs";
+import { WikiLink } from "./Frame";
 import { pageHref } from "./route";
-import { goto } from "./router";
 
 export type ArticleView = "read" | "edit" | "history";
 
 /**
- * The views of a page (Read, Edit, History) under its title, and the menu of its rarer actions.
- * Viewers see Read and History only.
+ * The bar under a page's title: on its left what the page has on the map (`start`), on its right
+ * the views of the page (Read, Edit, History) as tabs standing on the bar's line, and More with the
+ * rarer actions. Viewers see Read and History only.
  */
 export function ArticleTabs(props: {
 	slug: string;
 	view: ArticleView;
 	page: WikiPage | null;
+	start?: ComponentChildren;
 }) {
 	const { slug, view, page } = props;
 	const writable = wikiWritable.value;
-	const hrefs: Record<ArticleView, string> = {
-		read: pageHref(slug),
-		edit: pageHref(slug, "edit"),
-		history: pageHref(slug, "history"),
-	};
-	const tabs: TabItem<ArticleView>[] = [
-		{ id: "read", label: "Read", href: hrefs.read },
+	const tabs: { id: ArticleView; label: string; href: string }[] = [
+		{ id: "read", label: "Read", href: pageHref(slug) },
 		...(writable && !page?.deleted
-			? [{ id: "edit" as const, label: "Edit", href: hrefs.edit }]
+			? [{ id: "edit" as const, label: "Edit", href: pageHref(slug, "edit") }]
 			: []),
-		{ id: "history", label: "History", href: hrefs.history },
+		{ id: "history", label: "History", href: pageHref(slug, "history") },
 	];
 	return (
-		<div class="wiki-tabs-row">
-			<Tabs
-				label="Page"
-				tabs={tabs}
-				value={view}
-				onChange={(id) => goto(hrefs[id])}
-			/>
-			{page !== null && <PageMenu page={page} />}
+		<div class="wiki-viewbar">
+			<div class="wiki-viewbar-start">{props.start}</div>
+			<nav class="wiki-views" aria-label="Page">
+				{tabs.map((tab) => (
+					<WikiLink
+						key={tab.id}
+						href={tab.href}
+						class="wiki-view"
+						ariaCurrent={tab.id === view ? "page" : undefined}
+					>
+						{tab.label}
+					</WikiLink>
+				))}
+				{page !== null && <PageMenu page={page} />}
+			</nav>
 		</div>
 	);
 }
 
 /**
- * The "⋯" menu: link the page to the map, set or remove the front page, delete the page. Only the
+ * The More menu: link the page to the map, set or remove the front page, delete the page. Only the
  * items the viewer may use are listed; with none, there is no menu.
  */
 function PageMenu(props: { page: WikiPage }) {
@@ -79,12 +84,8 @@ function PageMenu(props: { page: WikiPage }) {
 	return (
 		<>
 			<details class="row-menu wiki-page-menu" ref={ref}>
-				<summary
-					class="btn small"
-					aria-label="More actions"
-					title="More actions"
-				>
-					⋯
+				<summary class="wiki-view" title="More actions">
+					More <span aria-hidden="true">▾</span>
 				</summary>
 				<div class="row-menu-list">
 					{canLink && (

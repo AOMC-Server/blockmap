@@ -35,6 +35,7 @@ import { clearDraft, type Draft, loadDraft, saveDraft } from "./draft";
 import { ImageDialog, WikiLinkDialog } from "./EditorDialogs";
 import { EditorToolbar, type ToolAction } from "./EditorToolbar";
 import { WikiFrame, WikiLink } from "./Frame";
+import { readFrontMatter } from "./frontMatter";
 import { reloadWiki, wikiTick } from "./live";
 import { PropertiesForm } from "./PropertiesForm";
 import { type DirectiveDefinition, directiveDefinitions } from "./registry";
@@ -176,6 +177,8 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 	const [saved] = useState(() => loadDraft(slug));
 	const [title, setTitle] = useState(saved?.title ?? baseTitle);
 	const [body, setBody] = useState(saved?.body ?? baseBody);
+	// The source box holds the text; the properties above it are the front matter block.
+	const text = useMemo(() => readFrontMatter(body).rest, [body]);
 	const [comment, setComment] = useState(saved?.comment ?? "");
 	const [base, setBase] = useState<number | null>(
 		page ? (saved?.baseRevisionId ?? page.revisionId) : null,
@@ -346,9 +349,9 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		const choice = choices[i];
 		if (!choice || !trigger) return;
 		let next: Edit | null = null;
-		if (choice.kind === "link") next = applyLink(body, trigger, choice.title);
+		if (choice.kind === "link") next = applyLink(text, trigger, choice.title);
 		else if (trigger.kind === "directive")
-			next = applyDirective(body, trigger, choice.name);
+			next = applyDirective(text, trigger, choice.name);
 		if (!next) return;
 		const el = area.current;
 		if (el)
@@ -357,13 +360,13 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 				start: next.caret,
 				end: next.caret,
 			});
-		else setBody(next.text);
+		else setBody(withText(body, next.text));
 		setTrigger(null);
 		setChoices([]);
 	};
 
 	const onSource = (el: HTMLTextAreaElement) => {
-		setBody(el.value);
+		setBody(withText(body, el.value));
 		setTrigger(findTrigger(el.value, el.selectionStart));
 		setActive(0);
 	};
@@ -668,12 +671,12 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 						<div class="wiki-pane wiki-source" hidden={shown === "preview"}>
 							<Field
 								label="Source"
-								hint="Markdown. Lines between --- at the top are properties. Type [[ to link a page, or : to add a block. Ctrl+B, Ctrl+I and Ctrl+K format the selection."
+								hint="Markdown. Type [[ to link a page, or : to add a block. Ctrl+B, Ctrl+I and Ctrl+K format the selection."
 							>
 								<textarea
 									ref={area}
 									class="wiki-source-text"
-									value={body}
+									value={text}
 									rows={16}
 									spellcheck={true}
 									aria-autocomplete="list"
@@ -812,4 +815,11 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 			)}
 		</WikiFrame>
 	);
+}
+
+/** The body with its text (everything after the properties) replaced. */
+function withText(body: string, text: string): string {
+	const { properties } = readFrontMatter(body);
+	if (properties.length === 0) return text;
+	return `---\n${properties.map((p) => `${p.key}: ${p.value}`).join("\n")}\n---\n${text}`;
 }
