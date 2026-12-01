@@ -1,4 +1,10 @@
-import type { Player, Role } from "@blockmap/shared";
+import type { Role } from "@blockmap/shared";
+import type {
+	WikiLinked,
+	WikiLinkedFeature,
+	WikiLinkedLayer,
+	WikiLinkedPlayer,
+} from "@blockmap/shared/wikiApi";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db/client";
 import {
@@ -10,39 +16,17 @@ import {
 	pageCurrent,
 	players,
 } from "./db/schema";
-import { type FeatureView, viewsOf } from "./features";
+import { viewsOf } from "./features";
 import { pageLinksOf } from "./pages";
 import { type Actor, canViewLayer, effectiveLayerRole } from "./permissions";
 
 /** Who is looking: their login (null when anonymous) and their role. */
 export type Viewer = { user: Actor; role: Role };
 
-/** A feature that links to the page, as the map shows it, with the section it names (null: the whole page). */
-export type LinkedFeature = FeatureView & {
-	/** The slug of the dimension its home layer is in. */
-	dimension: string;
-	section: string | null;
-};
-
-export type LinkedLayer = {
-	id: number;
-	/** The slug of its dimension. */
-	dimension: string;
-	name: string;
-	color: string;
-	visibility: "public" | "private";
-	section: string | null;
-};
-
-export type LinkedPlayer = Pick<Player, "id" | "uuid" | "name"> & {
-	section: string | null;
-};
-
-export type LinkedSubjects = {
-	features: LinkedFeature[];
-	layers: LinkedLayer[];
-	players: LinkedPlayer[];
-};
+export type LinkedFeature = WikiLinkedFeature;
+export type LinkedLayer = WikiLinkedLayer;
+export type LinkedPlayer = WikiLinkedPlayer;
+export type LinkedSubjects = WikiLinked;
 
 /**
  * What links to a wiki page, as the viewer may see it: the features, layers and players whose link
@@ -177,4 +161,27 @@ export function linkedSubjects(
 			section: pageOf(p)?.section ?? null,
 		})),
 	};
+}
+
+/**
+ * The dimensions with a live feature or a live layer that links to a page (a deleted feature or
+ * layer does not count). Their layers topics are announced when the page changes, as their
+ * popups show the page's title and summary.
+ */
+export function dimensionsLinking(
+	db: Pick<Db, "all">,
+	pageId: number,
+): number[] {
+	return db
+		.all<{ dimensionId: number }>(
+			sql`SELECT layers.dimension_id AS dimensionId FROM layers
+				WHERE layers.page_id = ${pageId} AND layers.deleted_at IS NULL
+			UNION
+			SELECT l.dimension_id AS dimensionId FROM feature_revisions r
+				JOIN features f ON f.id = r.feature_id
+				JOIN layers l ON l.id = f.layer_id
+				WHERE r.page_id = ${pageId} AND r.deleted = 0 AND l.deleted_at IS NULL
+				AND r.id = (SELECT max(x.id) FROM feature_revisions x WHERE x.feature_id = r.feature_id)`,
+		)
+		.map((r) => r.dimensionId);
 }

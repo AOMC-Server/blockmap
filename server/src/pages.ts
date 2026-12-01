@@ -439,9 +439,18 @@ function ftsQuery(text: string, phrase: boolean): string | null {
 		.join(" ");
 }
 
-export type PageSearch = {
+/** The order of a list without a text: by title, or the latest change first. */
+export type PageSort = "title" | "updated";
+
+export type PageMatch = {
+	/** Words and phrases of the text and the filter, which must match the page text. */
 	q: string;
 	filter: PageFilterTerm[];
+	/** Replaces the ranking of a text search. */
+	sort?: PageSort;
+};
+
+export type PageSearch = PageMatch & {
 	limit: number;
 	offset: number;
 };
@@ -456,12 +465,12 @@ export type PageListRow = {
 };
 
 /**
- * Live pages that match a text and a page filter. With a text: an exact title first, then titles
- * that start with it, then titles that contain it, then by relevance (the title counts for more
- * than the body). Without: by title.
+ * The FROM, WHERE and ORDER of a page search, or null when nothing can match (a word that
+ * has no letters or digits, say). Shared by the list endpoint and the directives, so a filter
+ * means the same in both.
  */
-export function searchPages(db: Pick<Db, "all">, search: PageSearch) {
-	const { q, filter, limit, offset } = search;
+function pageQuery(match: PageMatch) {
+	const { q, filter, sort } = match;
 	const positive: string[] = [];
 	const where = [sql`pc.deleted = 0`];
 	let empty = false;
@@ -496,20 +505,36 @@ export function searchPages(db: Pick<Db, "all">, search: PageSearch) {
 				: sql`EXISTS (SELECT 1 FROM page_properties pp WHERE pp.page_id = pc.page_id AND pp.key = ${term.field} AND pp.value_key IN (${list}))`;
 		where.push(neg ? sql`NOT ${exists}` : exists);
 	}
-	if (empty) return { rows: [] as PageListRow[], more: false };
+	if (empty) return null;
 
-	const ranked = positive.length > 0;
-	if (ranked) where.push(sql`page_search MATCH ${positive.join(" ")}`);
+	const ranked = positive.length > 0 && sort === undefined;
+	if (positive.length > 0)
+		where.push(sql`page_search MATCH ${positive.join(" ")}`);
 	const qKey = slugKey(slugOf(text));
 	const order = ranked
 		? sql`CASE WHEN pc.slug_key = ${qKey} THEN 0 WHEN instr(pc.slug_key, ${qKey}) = 1 THEN 1 WHEN instr(pc.slug_key, ${qKey}) > 0 THEN 2 ELSE 3 END, bm25(page_search, 10.0, 1.0), pc.slug_key`
-		: sql`pc.slug_key`;
-	const from = ranked
-		? sql`page_search JOIN page_current pc ON pc.page_id = page_search.rowid`
-		: sql`page_current pc`;
+		: sort === "updated"
+			? sql`pc.updated_at DESC, pc.slug_key`
+			: sql`pc.slug_key`;
+	const from =
+		positive.length > 0
+			? sql`page_search JOIN page_current pc ON pc.page_id = page_search.rowid`
+			: sql`page_current pc`;
+	return { from, where: sql.join(where, sql` AND `), order };
+}
+
+/**
+ * Live pages that match a text and a page filter. With a text: an exact title first, then titles
+ * that start with it, then titles that contain it, then by relevance (the title counts for more
+ * than the body). Without: by title, or by `sort`.
+ */
+export function searchPages(db: Pick<Db, "all">, search: PageSearch) {
+	const { limit, offset } = search;
+	const query = pageQuery(search);
+	if (!query) return { rows: [] as PageListRow[], more: false };
 	const rows = db.all<Omit<PageListRow, "properties"> & { properties: string }>(
 		sql`SELECT pc.page_id AS id, pc.slug AS slug, pc.title AS title, pc.summary AS summary, pc.properties AS properties, pc.updated_at AS updatedAt
-			FROM ${from} WHERE ${sql.join(where, sql` AND `)} ORDER BY ${order} LIMIT ${limit + 1} OFFSET ${offset}`,
+			FROM ${query.from} WHERE ${query.where} ORDER BY ${query.order} LIMIT ${limit + 1} OFFSET ${offset}`,
 	);
 	return {
 		rows: rows.slice(0, limit).map((r) => ({
@@ -518,6 +543,16 @@ export function searchPages(db: Pick<Db, "all">, search: PageSearch) {
 		})),
 		more: rows.length > limit,
 	};
+}
+
+/** How many live pages `searchPages` finds for the same search, ignoring its limit and offset. */
+export function countPages(db: Pick<Db, "all">, match: PageMatch): number {
+	const query = pageQuery(match);
+	if (!query) return 0;
+	const [row] = db.all<{ n: number }>(
+		sql`SELECT count(*) AS n FROM ${query.from} WHERE ${query.where}`,
+	);
+	return row?.n ?? 0;
 }
 
 /** Where a feature, layer or player links: a page by id, and a section of it (null: the whole page). */

@@ -1,6 +1,7 @@
 import { normalizeTitle, slugKey, slugOf } from "@blockmap/shared/wiki";
 import {
 	createWikiPageSchema,
+	directiveRequestSchema,
 	resolveWikiSlugsSchema,
 	saveWikiPageSchema,
 	setWikiHomeSchema,
@@ -20,7 +21,7 @@ import {
 import { parsePageFilter } from "@blockmap/shared/wikiFilter";
 import { and, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { announceWiki } from "../announce";
+import { announcePage, announceWiki } from "../announce";
 import { requireUser, userOf } from "../auth/session";
 import type { Db } from "../db/client";
 import {
@@ -31,7 +32,14 @@ import {
 	pageRevisions,
 	users,
 } from "../db/schema";
+import {
+	type DirectiveResult,
+	featuresDirective,
+	mapDirective,
+	pagesDirective,
+} from "../directives";
 import { doc } from "../openapi";
+import { linkedSubjects } from "../pageLinks";
 import {
 	createPage,
 	findPageBySlug,
@@ -246,7 +254,7 @@ export const wikiRoutes = new Hono<AppEnv>()
 				const f = failed(out);
 				return c.json(f.body, f.status);
 			}
-			announceWiki(c, pageEvent(out));
+			announcePage(c, pageEvent(out));
 			return c.json(pageView(db, viewerOf(c), currentOf(db, out.pageId)), 201);
 		},
 	)
@@ -265,6 +273,26 @@ export const wikiRoutes = new Hono<AppEnv>()
 			const found = findPageBySlug(db, c.req.param("slug"));
 			if (!found) return c.json({ error: "not found" }, 404);
 			return c.json(pageView(db, viewerOf(c), found.row, found.redirectedFrom));
+		},
+	)
+	.get(
+		"/pages/:slug/linked",
+		doc({
+			tag: "Wiki",
+			summary: "Get what links to a page on the map",
+			description:
+				"The features, layers and players whose page link names this page, with the section each names. Only what the viewer may see: a feature in a private layer is left out unless the viewer may see that layer, and a private layer is left out unless they may see it. A feature's `page` is the page as the map shows it (with the summary of the section). Follows old names; a deleted page has no links.",
+			params: { slug: "The page's slug" },
+			fails: [404],
+		}),
+		(c) => {
+			const { db } = c.var;
+			const found = findPageBySlug(db, c.req.param("slug"));
+			if (!found) return c.json({ error: "not found" }, 404);
+			const v = viewerOf(c);
+			return c.json(
+				linkedSubjects(db, { user: v.user, role: v.role }, found.row.pageId),
+			);
 		},
 	)
 	.put(
@@ -328,7 +356,7 @@ export const wikiRoutes = new Hono<AppEnv>()
 					const f = failed(out.result);
 					return c.json(f.body, f.status);
 				}
-				announceWiki(c, pageEvent(out.result));
+				announcePage(c, pageEvent(out.result));
 			}
 			return c.json(pageView(db, v, currentOf(db, pageId)));
 		},
@@ -370,7 +398,7 @@ export const wikiRoutes = new Hono<AppEnv>()
 					deleted: true,
 				});
 			});
-			if (out?.ok) announceWiki(c, pageEvent(out));
+			if (out?.ok) announcePage(c, pageEvent(out));
 			return c.json(pageView(db, v, currentOf(db, found.row.pageId)));
 		},
 	)
@@ -421,7 +449,7 @@ export const wikiRoutes = new Hono<AppEnv>()
 				const f = failed(out);
 				return c.json(f.body, f.status);
 			}
-			if (out) announceWiki(c, pageEvent(out));
+			if (out) announcePage(c, pageEvent(out));
 			return c.json(pageView(db, v, currentOf(db, pageId)));
 		},
 	)
@@ -602,6 +630,35 @@ export const wikiRoutes = new Hono<AppEnv>()
 				return { slug, exists: false };
 			});
 			return c.json({ pages });
+		},
+	)
+	.post(
+		"/directive",
+		doc({
+			tag: "Wiki",
+			summary: "Get the data of a directive",
+			description:
+				"The data a `::features`, `::pages` or `::map` directive shows, for its `attributes` as written in the markup, as the viewer may see it. `features`: `filter`, `dimension` (default all), `columns` (a list of name, owner, builders, coordinates, layer, page, summary), `sort` (a column, default name); answers the matching features as `rows`, at most 500, with `total` and `truncated`. `pages`: `filter` (the page filter of `GET /pages`), `sort` (title or updated), `limit`; answers `pages`, `total`, `truncated`. `map`: `filter`, `dimension` (default: the map's default); answers the padded `bounds` of the matching features, their `featureIds`, an `imageUrl` (a picture framed on them) and a `mapUrl` (the map opened there). An unknown name answers 404. A read: no login, no `wiki` scope, works in maintenance.",
+			ok: { 200: "The directive's data" },
+			fails: [400, 404],
+		}),
+		validate("json", directiveRequestSchema),
+		(c) => {
+			const { db, env, user, role } = c.var;
+			const { name, attributes } = c.req.valid("json");
+			const viewer = { user, role };
+			const answer = <T>(out: DirectiveResult<T>) =>
+				out.ok ? c.json(out.data) : c.json(out.body, out.status);
+			switch (name) {
+				case "features":
+					return answer(featuresDirective(db, viewer, attributes));
+				case "pages":
+					return answer(pagesDirective(db, attributes));
+				case "map":
+					return answer(mapDirective(db, viewer, env.MAX_ZOOM, attributes));
+				default:
+					return c.json({ error: "unknown directive" }, 404);
+			}
 		},
 	)
 	.get(

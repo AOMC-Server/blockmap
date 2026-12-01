@@ -77,6 +77,20 @@ export function effectiveLayerRole(
 	return actor !== null && actor.id === layer.createdBy ? "editor" : null;
 }
 
+/** The actor's role on any layer: an explicit membership, else editor for the layer's creator. */
+export function layerRolesOf(db: Pick<Db, "select">, actor: Actor) {
+	const memberships = actor
+		? db
+				.select({ layerId: layerMembers.layerId, role: layerMembers.role })
+				.from(layerMembers)
+				.where(eq(layerMembers.userId, actor.id))
+				.all()
+		: [];
+	const byLayer = new Map(memberships.map((m) => [m.layerId, m.role]));
+	return (layer: LayerInfo & { id: number }): LayerAccess =>
+		effectiveLayerRole(actor, layer, byLayer.get(layer.id) ?? null);
+}
+
 export function canViewLayer(
 	role: Role,
 	layer: LayerInfo,

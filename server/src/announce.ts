@@ -1,6 +1,7 @@
 import type { WikiEvent } from "@blockmap/shared/wikiApi";
 import type { Db } from "./db/client";
 import { dimensions } from "./db/schema";
+import { dimensionsLinking } from "./pageLinks";
 import type { Services } from "./services";
 import { mapSnapshot } from "./topics";
 
@@ -17,6 +18,17 @@ export const announceLayers = (c: Ctx, dimensionId: number) =>
 /** Tells followers that a wiki page changed (or the front page was set). */
 export const announceWiki = (c: Ctx, change: WikiEvent) =>
 	c.var.svc.events.emit("wiki", change);
+
+/**
+ * announceWiki for a page's change, and also the layers of every dimension with a feature or a
+ * layer that links to the page: their popups show its title and summary, which may have changed.
+ */
+export function announcePage(c: Ctx, change: WikiEvent) {
+	announceWiki(c, change);
+	if (change.kind !== "page" || change.pageId === null) return;
+	for (const id of dimensionsLinking(c.var.db, change.pageId))
+		announceLayers(c, id);
+}
 
 /** Tells followers that a dimension's upload log changed. */
 export function announceUploads(c: Ctx, dimensionId: number | null) {

@@ -10,7 +10,7 @@ import {
 import { and, desc, eq, isNull, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { announceLayers, announceWiki } from "../announce";
+import { announceLayers, announcePage } from "../announce";
 import { requireUser, userOf } from "../auth/session";
 import type { Db } from "../db/client";
 import {
@@ -326,7 +326,7 @@ export const featureRoutes = new Hono<AppEnv>()
 								409,
 							);
 				default:
-					announceWiki(c, pageEvent(out.created));
+					announcePage(c, pageEvent(out.created));
 					announceLayers(c, found.layer.dimensionId);
 					return c.json({ feature: viewOf(db, found.feature, out.row) }, 201);
 			}

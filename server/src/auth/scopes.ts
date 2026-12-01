@@ -5,7 +5,7 @@ import type { AppEnv } from "../types";
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** POSTs that only read: they carry their question in the body. */
-const READ_POSTS = /^\/api\/wiki\/resolve\/?$/;
+const READ_POSTS = /^\/api\/wiki\/(resolve|directive)\/?$/;
 
 export const isRead = (method: string, path = "") =>
 	READ_METHODS.has(method) || (method === "POST" && READ_POSTS.test(path));

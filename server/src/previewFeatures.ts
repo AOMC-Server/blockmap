@@ -49,7 +49,10 @@ export type OverlayLayer = {
 
 type Pt = [number, number];
 
-const dyeOf = (name: string | null | undefined, fallback: string): Dye => {
+export const dyeOf = (
+	name: string | null | undefined,
+	fallback: string,
+): Dye => {
 	const wanted = (name ?? fallback) as Dye;
 	return wanted in DYE_HEX ? wanted : "red";
 };

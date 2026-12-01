@@ -9,6 +9,7 @@ import { createApiToken } from "../src/auth/tokens";
 import { createDb, runMigrations } from "../src/db/client";
 import { members, users } from "../src/db/schema";
 import { parseEnv } from "../src/env";
+import type { Envelope } from "../src/events";
 import { createServices } from "../src/services";
 import { runSetup } from "../src/setup";
 
@@ -297,3 +298,40 @@ export async function readTile(
 export const px = (tile: Buffer, x: number, y: number) => [
 	...tile.subarray((y * T + x) * 4, (y * T + x) * 4 + 4),
 ];
+
+/**
+ * Follows the live update stream for `topics` (comma separated). `until(n)` waits for `n` events
+ * (snapshots included) and answers the ones that have arrived.
+ */
+export async function openEvents(
+	app: ReturnType<typeof createApp>,
+	topics: string,
+) {
+	const res = await app.request(`/api/events?topics=${topics}`);
+	const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+	const decoder = new TextDecoder();
+	let buf = "";
+	const envelopes: Envelope[] = [];
+	void (async () => {
+		for (;;) {
+			const { value, done } = await reader.read().catch(() => ({
+				value: undefined,
+				done: true,
+			}));
+			if (done || !value) return;
+			buf += decoder.decode(value, { stream: true });
+			const blocks = buf.split("\n\n");
+			buf = blocks.pop() ?? "";
+			for (const block of blocks) {
+				const line = block.split("\n").find((l) => l.startsWith("data:"));
+				if (line) envelopes.push(JSON.parse(line.slice(5)) as Envelope);
+			}
+		}
+	})();
+	const until = async (count: number) => {
+		for (let i = 0; i < 200 && envelopes.length < count; i++)
+			await new Promise((r) => setTimeout(r, 10));
+		return envelopes;
+	};
+	return { until, close: () => reader.cancel().catch(() => {}) };
+}

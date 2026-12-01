@@ -41,13 +41,12 @@ import {
 	storedLinkOf,
 } from "../pages";
 import {
-	type Actor,
 	canEdit,
 	canEditLayer,
 	canManageLayer,
 	canModerate,
 	canViewLayer,
-	effectiveLayerRole,
+	layerRolesOf,
 } from "../permissions";
 import { playersById } from "../players";
 import type { AppEnv } from "../types";
@@ -60,21 +59,6 @@ const layerFeatures = (db: Pick<Db, "select">, layerId: number) =>
 	featuresOfLayers(db, [layerId]).get(layerId) ?? [];
 
 type LayerRow = typeof layers.$inferSelect;
-type LayerRole = ReturnType<typeof effectiveLayerRole>;
-
-/** The actor's role on any layer: an explicit membership, else editor for the layer's creator. */
-function layerRoles(db: Pick<Db, "select">, actor: Actor) {
-	const memberships = actor
-		? db
-				.select({ layerId: layerMembers.layerId, role: layerMembers.role })
-				.from(layerMembers)
-				.where(eq(layerMembers.userId, actor.id))
-				.all()
-		: [];
-	const byLayer = new Map(memberships.map((m) => [m.layerId, m.role]));
-	return (layer: LayerRow): LayerRole =>
-		effectiveLayerRole(actor, layer, byLayer.get(layer.id) ?? null);
-}
 
 const layerIsLive = (db: Pick<Db, "select">, id: number) =>
 	db
@@ -160,7 +144,7 @@ export const layerRoutes = new Hono<AppEnv>()
 				.orderBy(layers.sortOrder, layers.id)
 				.all();
 
-			const roleOn = layerRoles(db, user);
+			const roleOn = layerRolesOf(db, user);
 			const visible = rows.filter((l) => canViewLayer(role, l, roleOn(l)));
 			const byLayer = featuresOfLayers(
 				db,
@@ -278,7 +262,7 @@ export const layerRoutes = new Hono<AppEnv>()
 					.from(layers)
 					.where(and(eq(layers.dimensionId, dim.id), isNull(layers.deletedAt)))
 					.all();
-				const roleOn = layerRoles(tx, user);
+				const roleOn = layerRolesOf(tx, user);
 				// Only the layers this user can see take part; the others keep their places.
 				const visible = rows.filter((l) => canViewLayer(role, l, roleOn(l)));
 				if (!sameSet(visible, body.ids)) return false;

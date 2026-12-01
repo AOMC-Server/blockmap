@@ -1,5 +1,8 @@
 /** The wiki's HTTP API under /api/wiki: request schemas and response types. */
 import * as z from "zod/mini";
+import type { FeatureStyle, FeatureType } from "./features";
+import type { PageLinkView } from "./pageLinks";
+import type { Player } from "./players";
 import { MAX_FILTER_LENGTH } from "./schemas";
 import { MAX_COMMENT, MAX_PAGE_BODY, MAX_TITLE } from "./wiki/limits";
 
@@ -138,6 +141,51 @@ export const setWikiHomeSchema = z.object({
 		),
 });
 
+/** A directive's name is at most this long; unknown names answer 404. */
+export const MAX_DIRECTIVE_NAME = 40;
+
+export const directiveRequestSchema = z.object({
+	name: z
+		.string()
+		.check(
+			z.minLength(1),
+			z.maxLength(MAX_DIRECTIVE_NAME),
+			z.describe("The directive: `features`, `pages` or `map`"),
+		),
+	attributes: z
+		._default(
+			z.record(
+				z.string().check(z.maxLength(MAX_DIRECTIVE_NAME)),
+				z.string().check(z.maxLength(MAX_FILTER_LENGTH)),
+			),
+			{},
+		)
+		.check(
+			z.describe(
+				"The directive's attributes as strings, as written in the markup: `filter`, and for `features` `dimension`, `columns` and `sort`, for `pages` `sort` and `limit`, for `map` `dimension`",
+			),
+		),
+});
+export type DirectiveRequest = z.infer<typeof directiveRequestSchema>;
+
+/** The columns of a `features` directive, which it shows in this order. */
+export const DIRECTIVE_COLUMNS = [
+	"name",
+	"owner",
+	"builders",
+	"coordinates",
+	"layer",
+	"page",
+	"summary",
+] as const;
+export type DirectiveColumn = (typeof DIRECTIVE_COLUMNS)[number];
+/** Used when a `features` directive names no columns. */
+export const DEFAULT_DIRECTIVE_COLUMNS: DirectiveColumn[] = [
+	"name",
+	"layer",
+	"coordinates",
+];
+
 export type WikiUser = {
 	id: string;
 	username: string;
@@ -259,4 +307,114 @@ export type WikiEvent = {
 	deleted: boolean;
 	/** The revision that made the change (null for `home` and `none`). */
 	revisionId: number | null;
+};
+
+/** A feature that links to a page, as the viewer may see it (`GET /pages/{slug}/linked`). */
+export type WikiLinkedFeature = {
+	id: number;
+	/** Its home layer; `alsoIn` are the others it is shown in. */
+	layerId: number;
+	alsoIn: number[];
+	revisionId: number;
+	type: FeatureType;
+	name: string;
+	popup: string;
+	color: string | null;
+	style: FeatureStyle | null;
+	geometry: unknown;
+	ownerId: number | null;
+	builderIds: number[];
+	owner: Player | null;
+	builders: Player[];
+	pageId: number | null;
+	pageSection: string | null;
+	/** The page with the summary of the section (or the page); null when there is no live page. */
+	page: PageLinkView | null;
+	authorId: string;
+	updatedAt: number;
+	/** Slug of the dimension of its home layer. */
+	dimension: string;
+	/** The section the link names, when it exists; else null (the whole page). */
+	section: string | null;
+};
+
+/** A layer that links to a page, as the viewer may see it. */
+export type WikiLinkedLayer = {
+	id: number;
+	dimension: string;
+	name: string;
+	color: string;
+	visibility: "public" | "private";
+	section: string | null;
+};
+
+/** A player that links to a page. */
+export type WikiLinkedPlayer = Pick<Player, "id" | "uuid" | "name"> & {
+	section: string | null;
+};
+
+/** What links to a page on the map, as the viewer may see it. */
+export type WikiLinked = {
+	features: WikiLinkedFeature[];
+	layers: WikiLinkedLayer[];
+	players: WikiLinkedPlayer[];
+};
+
+/** A feature row of the `features` directive. */
+export type DirectiveFeature = {
+	id: number;
+	name: string;
+	type: FeatureType;
+	/** Slug of the dimension it is in. */
+	dimension: string;
+	/**
+	 * The layer the feature is listed under: its home layer when the viewer may see it, else a
+	 * layer it is shown in that they may see.
+	 */
+	layer: { id: number; name: string; color: string };
+	owner: Player | null;
+	builders: Player[];
+	/**
+	 * The centre of the feature in blocks: a pin's point, or the middle of the bounding box of a
+	 * line's or an area's points, rounded.
+	 */
+	coordinates: [number, number];
+	page: PageLinkView | null;
+	/** Markdown: the summary of the page (its section, if linked), else the popup's first paragraph. */
+	summary: string;
+};
+
+/** Data of a `features` directive. Only features the viewer may see; the sort is by `sort`, then id. */
+export type FeaturesDirectiveData = {
+	columns: DirectiveColumn[];
+	sort: DirectiveColumn;
+	/** At most `MAX_DIRECTIVE_ROWS`, the first of the sorted list. */
+	rows: DirectiveFeature[];
+	/** How many features match. */
+	total: number;
+	truncated: boolean;
+};
+
+/** Data of a `pages` directive: live pages that match the page filter. */
+export type PagesDirectiveData = {
+	pages: WikiPageListItem[];
+	total: number;
+	truncated: boolean;
+};
+
+/** Data of a `map` directive. `bounds` and `imageUrl`, `mapUrl` are null when no feature matches. */
+export type MapDirectiveData = {
+	/** Slug of the dimension the map is of. */
+	dimension: string;
+	/** The padded box around the matching features, in blocks. */
+	bounds: { minX: number; minZ: number; maxX: number; maxZ: number } | null;
+	/** The matching features, the first `MAX_DIRECTIVE_ROWS` by id. */
+	featureIds: number[];
+	/** How many features match. */
+	total: number;
+	truncated: boolean;
+	/** A picture of the matching features, framed by `bounds`: a `/api/preview.png` URL. */
+	imageUrl: string | null;
+	/** The map opened at `bounds` with the filter applied: a `/v2/` URL. */
+	mapUrl: string | null;
 };

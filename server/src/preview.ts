@@ -15,8 +15,9 @@ import { buildOverlay, loadIcons, loadOverlayLayers } from "./previewFeatures";
 import type { BlobStore } from "./tiles/blobstore";
 import { seqOfRev, tileHashAt } from "./tiles/history";
 
-const PREVIEW_W = 1200;
-const PREVIEW_H = 630;
+/** The size of a link-preview picture. */
+export const PREVIEW_W = 1200;
+export const PREVIEW_H = 630;
 const BACKGROUND = { r: 27, g: 29, b: 34, alpha: 1 };
 const MAX_TILES = 150;
 const MAX_CONCURRENT = 2;
