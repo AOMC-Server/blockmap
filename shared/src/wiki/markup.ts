@@ -1,0 +1,354 @@
+/**
+ * Wiki page markup: CommonMark with GitHub tables, strikethrough, footnotes and autolinks,
+ * generic directives (`:name[x]{a=b}`, `::name`, `:::name`), `[[wiki links]]` and a front matter
+ * block of properties. Raw HTML is not interpreted; it stays text.
+ *
+ * One parser for server and client: everything (rendering, summaries, links, search text)
+ * works from the tree `parseBody` returns.
+ */
+import GithubSlugger from "github-slugger";
+import type {
+	Heading,
+	Nodes,
+	Parent,
+	PhrasingContent,
+	Root,
+	RootContent,
+	Text,
+} from "mdast";
+import { directiveFromMarkdown } from "mdast-util-directive";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { toString as nodeText } from "mdast-util-to-string";
+import { directive } from "micromark-extension-directive";
+import { gfm } from "micromark-extension-gfm";
+import { MAX_TITLE } from "./limits";
+import { slugKey, slugOf } from "./title";
+
+/** `[[Target#Section|label]]`. `slug` is "" for a link to the same page (`[[#Section]]`). */
+export interface WikiLink extends Parent {
+	type: "wikiLink";
+	slug: string;
+	section: string | null;
+	children: Text[];
+}
+
+declare module "mdast" {
+	interface RootContentMap {
+		wikiLink: WikiLink;
+	}
+	interface PhrasingContentMap {
+		wikiLink: WikiLink;
+	}
+	interface HeadingData {
+		/** The section anchor. */
+		id?: string;
+	}
+}
+
+export type Section = { anchor: string; title: string; depth: number };
+
+export type PageLink = { slug: string; section: string | null };
+
+export type ParsedBody = {
+	properties: Record<string, string>;
+	/** The body without its front matter. */
+	tree: Root;
+	sections: Section[];
+	/** Markdown source of the first paragraph before the first heading. */
+	summary: string;
+	links: PageLink[];
+	/** Plain text for full-text search. */
+	text: string;
+	directiveCount: number;
+};
+
+const PROPERTY_KEY = /^[a-z0-9_ -]{1,40}$/;
+const DIRECTIVES = new Set([
+	"containerDirective",
+	"leafDirective",
+	"textDirective",
+]);
+const BLOCK_PARENTS = new Set([
+	"root",
+	"blockquote",
+	"list",
+	"listItem",
+	"table",
+	"footnoteDefinition",
+	"containerDirective",
+]);
+
+type FrontMatter = { properties: Record<string, string>; rest: string };
+
+function frontMatter(body: string): FrontMatter | null {
+	const open = /^---[ \t]*\r?\n/.exec(body);
+	if (!open) return null;
+	const properties: Record<string, string> = {};
+	let count = 0;
+	let pos = open[0].length;
+	while (pos <= body.length) {
+		const nl = body.indexOf("\n", pos);
+		const end = nl === -1 ? body.length : nl;
+		const line = body.slice(pos, end).replace(/\r$/, "");
+		if (/^---[ \t]*$/.test(line)) {
+			return count > 0 ? { properties, rest: body.slice(end + 1) } : null;
+		}
+		if (line.trim() !== "") {
+			const colon = line.indexOf(":");
+			if (colon < 0) return null;
+			const key = line.slice(0, colon).trim().toLowerCase();
+			if (!PROPERTY_KEY.test(key) || key === "__proto__") return null;
+			properties[key] = line.slice(colon + 1).trim();
+			count++;
+		}
+		if (nl === -1) return null;
+		pos = nl + 1;
+	}
+	return null;
+}
+
+/** A property value read as a comma-separated list. */
+export function propertyValues(value: string): string[] {
+	return value
+		.split(",")
+		.map((v) => v.trim())
+		.filter((v) => v !== "");
+}
+
+function clean(text: string): string {
+	return text.replace(/[\s_]+/g, " ").trim();
+}
+
+function toWikiLink(inner: string): WikiLink | null {
+	const bar = inner.indexOf("|");
+	const target = bar < 0 ? inner : inner.slice(0, bar);
+	const given = bar < 0 ? "" : clean(inner.slice(bar + 1));
+	const hash = target.indexOf("#");
+	const title = clean(hash < 0 ? target : target.slice(0, hash));
+	const sectionText = hash < 0 ? "" : clean(target.slice(hash + 1));
+	if (title === "" && sectionText === "") return null;
+	if (title.length > MAX_TITLE || /\p{Cc}/u.test(title)) return null;
+	const section = sectionText ? new GithubSlugger().slug(sectionText) : null;
+	const fallback =
+		title === ""
+			? sectionText
+			: sectionText
+				? `${title} § ${sectionText}`
+				: title;
+	return {
+		type: "wikiLink",
+		slug: title === "" ? "" : slugOf(title),
+		section,
+		children: [{ type: "text", value: given || fallback }],
+	};
+}
+
+function splitWikiLinks(value: string): PhrasingContent[] | null {
+	const re = /\[\[([^[\]\n]+)\]\]/g;
+	const out: PhrasingContent[] = [];
+	let last = 0;
+	let found = false;
+	const text = (to: number) => {
+		if (to > last) out.push({ type: "text", value: value.slice(last, to) });
+	};
+	for (const m of value.matchAll(re)) {
+		const link = toWikiLink(m[1]!);
+		if (!link) continue;
+		text(m.index);
+		out.push(link);
+		last = m.index + m[0].length;
+		found = true;
+	}
+	if (!found) return null;
+	text(value.length);
+	return out;
+}
+
+function linkify(parent: Parent) {
+	const children: RootContent[] = [];
+	for (const child of parent.children as RootContent[]) {
+		if (child.type === "text") {
+			const pieces = splitWikiLinks(child.value);
+			if (pieces) children.push(...pieces);
+			else children.push(child);
+			continue;
+		}
+		if (
+			"children" in child &&
+			child.type !== "link" &&
+			child.type !== "linkReference" &&
+			child.type !== "wikiLink"
+		) {
+			linkify(child);
+		}
+		children.push(child);
+	}
+	parent.children = children as typeof parent.children;
+}
+
+function walk(node: Nodes, visit: (node: Nodes) => void) {
+	visit(node);
+	if ("children" in node) {
+		for (const child of node.children as Nodes[]) walk(child, visit);
+	}
+}
+
+const CUSTOM_ANCHOR = /\s*\{#([^\s{}]+)\}\s*$/;
+
+function annotateHeadings(tree: Root): Section[] {
+	const slugger = new GithubSlugger();
+	const sections: Section[] = [];
+	walk(tree, (node) => {
+		if (node.type !== "heading") return;
+		const heading: Heading = node;
+		if (heading.depth < 2) heading.depth = 2;
+		const last = heading.children.at(-1);
+		let custom: string | null = null;
+		if (last?.type === "text") {
+			const m = CUSTOM_ANCHOR.exec(last.value);
+			if (m) {
+				custom = m[1]!;
+				last.value = last.value.slice(0, m.index);
+				if (last.value === "") heading.children.pop();
+			}
+		}
+		const title = nodeText(heading).trim();
+		const anchor = slugger.slug(custom ?? (title || "section"));
+		heading.data = { ...heading.data, id: anchor };
+		sections.push({ anchor, title, depth: heading.depth });
+	});
+	return sections;
+}
+
+function parseTree(source: string): Root {
+	const tree = fromMarkdown(source, {
+		extensions: [
+			gfm(),
+			directive(),
+			{ disable: { null: ["htmlFlow", "htmlText"] } },
+		],
+		mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown()],
+	});
+	linkify(tree);
+	return tree;
+}
+
+function slice(source: string, node: RootContent): string {
+	const { start, end } = node.position ?? {};
+	if (start?.offset === undefined || end?.offset === undefined) return "";
+	return source.slice(start.offset, end.offset);
+}
+
+function wikiPath(url: string): PageLink | null {
+	const m = /^\/wiki\/([^?#]+)(?:\?[^#]*)?(?:#(.*))?$/.exec(url);
+	if (!m) return null;
+	try {
+		const slug = slugOf(decodeURIComponent(m[1]!));
+		const section = m[2] ? decodeURIComponent(m[2]) : null;
+		return slug ? { slug, section } : null;
+	} catch {
+		return null;
+	}
+}
+
+function extractLinks(tree: Root): PageLink[] {
+	const links: PageLink[] = [];
+	const seen = new Set<string>();
+	walk(tree, (node) => {
+		let link: PageLink | null = null;
+		if (node.type === "wikiLink") {
+			if (node.slug) link = { slug: node.slug, section: node.section };
+		} else if (node.type === "link" || node.type === "definition") {
+			link = wikiPath(node.url);
+		}
+		if (!link || slugKey(link.slug).startsWith("special:")) return;
+		const key = `${slugKey(link.slug)}#${link.section ?? ""}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		links.push(link);
+	});
+	return links;
+}
+
+function textOf(node: Nodes): string {
+	switch (node.type) {
+		case "text":
+		case "inlineCode":
+		case "code":
+			return node.value;
+		case "break":
+			return "\n";
+		case "image":
+		case "imageReference":
+			return node.alt ?? "";
+		case "tableRow":
+			return node.children.map(textOf).join(" ");
+	}
+	if (!("children" in node)) return "";
+	const parts = (node.children as Nodes[]).map(textOf);
+	return BLOCK_PARENTS.has(node.type)
+		? parts.filter((p) => p !== "").join("\n")
+		: parts.join("");
+}
+
+export function parseBody(body: string): ParsedBody {
+	const fm = frontMatter(body);
+	const properties = fm?.properties ?? {};
+	const source = fm?.rest ?? body;
+	const tree = parseTree(source);
+	const sections = annotateHeadings(tree);
+
+	let summary = "";
+	for (const node of tree.children) {
+		if (node.type === "heading") break;
+		if (node.type === "paragraph") {
+			summary = slice(source, node);
+			break;
+		}
+	}
+
+	let directiveCount = 0;
+	walk(tree, (node) => {
+		if (DIRECTIVES.has(node.type)) directiveCount++;
+	});
+
+	return {
+		properties,
+		tree,
+		sections,
+		summary,
+		links: extractLinks(tree),
+		text: [...Object.values(properties), textOf(tree)]
+			.filter((p) => p !== "")
+			.join("\n"),
+		directiveCount,
+	};
+}
+
+/** Markdown source of the first paragraph under a heading, up to the next heading of the same or a higher level. */
+export function sectionSummary(body: string, anchor: string): string {
+	const source = frontMatter(body)?.rest ?? body;
+	const tree = parseTree(source);
+	annotateHeadings(tree);
+	const nodes = tree.children;
+	const at = nodes.findIndex(
+		(n) => n.type === "heading" && n.data?.id === anchor,
+	);
+	const heading = nodes[at];
+	if (heading?.type !== "heading") return "";
+	for (const node of nodes.slice(at + 1)) {
+		if (node.type === "heading" && node.depth <= heading.depth) break;
+		if (node.type === "paragraph") return slice(source, node);
+	}
+	return "";
+}
+
+/** A snippet of markdown as one line of plain text. Wiki links become their labels. */
+export function plainText(markdown: string): string {
+	return textOf(parseTree(markdown)).replace(/\s+/g, " ").trim();
+}
+
+export function hasSection(parsed: ParsedBody, anchor: string): boolean {
+	return parsed.sections.some((s) => s.anchor === anchor);
+}
