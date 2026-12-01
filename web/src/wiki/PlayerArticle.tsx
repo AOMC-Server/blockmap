@@ -277,18 +277,16 @@ export function PlayerCard(props: {
 					}}
 				/>
 			)}
+			<button
+				type="button"
+				class="plain wiki-player-uuid"
+				title="Copy the UUID"
+				onClick={() => void copyText(player.uuid, "UUID copied")}
+			>
+				<span class="wiki-player-uuid-label">UUID</span>
+				<code>{player.uuid}</code>
+			</button>
 			<dl class="wiki-props">
-				<dt>UUID</dt>
-				<dd>
-					<button
-						type="button"
-						class="plain wiki-player-uuid"
-						title="Copy the UUID"
-						onClick={() => void copyText(player.uuid, "UUID copied")}
-					>
-						<code>{player.uuid}</code>
-					</button>
-				</dd>
 				<dt>Builds</dt>
 				<dd>
 					{owned === 0 && built === 0

@@ -1414,14 +1414,33 @@ span.wiki-directive-error {
 	overflow-wrap: anywhere;
 }
 
+/* The UUID on a line of its own, whole: it is copied by clicking it. */
 .page-root .wiki-player-uuid {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
 	text-align: left;
 	cursor: copy;
 }
 
+.wiki-player-uuid-label {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--muted);
+}
+
 .page-root .wiki-player .wiki-player-uuid code {
+	display: block;
+	overflow: hidden;
 	font-size: 11px;
-	word-break: break-all;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	word-break: normal;
+}
+
+.page-root .wiki-player .wiki-player-uuid:hover code {
+	border-color: var(--faint);
 }
 
 .page-root .wiki-player-unlink {
