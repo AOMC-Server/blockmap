@@ -1,3 +1,4 @@
+import type { WikiEvent } from "@blockmap/shared/wikiApi";
 import type { Db } from "./db/client";
 import { dimensions } from "./db/schema";
 import type { Services } from "./services";
@@ -12,6 +13,10 @@ export const announceMap = (c: Ctx) =>
 /** Tells followers that a dimension's layers or features changed, or who may see them. */
 export const announceLayers = (c: Ctx, dimensionId: number) =>
 	c.var.svc.events.emit("layers", dimensionId, {});
+
+/** Tells followers that a wiki page changed (or the front page was set). */
+export const announceWiki = (c: Ctx, change: WikiEvent) =>
+	c.var.svc.events.emit("wiki", change);
 
 /** Tells followers that a dimension's upload log changed. */
 export function announceUploads(c: Ctx, dimensionId: number | null) {

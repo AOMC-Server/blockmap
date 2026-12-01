@@ -4,7 +4,11 @@ import type { AppEnv } from "../types";
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export const isRead = (method: string) => READ_METHODS.has(method);
+/** POSTs that only read: they carry their question in the body. */
+const READ_POSTS = /^\/api\/wiki\/resolve\/?$/;
+
+export const isRead = (method: string, path = "") =>
+	READ_METHODS.has(method) || (method === "POST" && READ_POSTS.test(path));
 
 /**
  * The scope a token needs for a write to `path`. Writes not listed here are session only, so a
@@ -18,6 +22,8 @@ const WRITE_SCOPES: [RegExp, TokenScope][] = [
 	[/^\/api\/files(\/.*)?$/, "upload"],
 	[/^\/api\/layers(\/.*)?$/, "features"],
 	[/^\/api\/features(\/.*)?$/, "features"],
+	[/^\/api\/wiki\/home\/?$/, "manage"],
+	[/^\/api\/wiki(\/.*)?$/, "wiki"],
 	[/^\/api\/players\/?$/, "features"],
 	[/^\/api\/players\/[^/]+(\/refresh)?\/?$/, "moderate"],
 	// Revoking: layer invites need `features`; map invites need an owner, which needs `manage`.
@@ -64,7 +70,7 @@ export const scopeMiddleware = createMiddleware<AppEnv>(async (c, next) => {
 	const scopes = c.var.scopes;
 	if (c.var.authVia !== "token" || !scopes) return next();
 
-	if (isRead(c.req.method)) {
+	if (isRead(c.req.method, c.req.path)) {
 		if (!scopes.includes("read") && !IDENTITY_PATHS.has(c.req.path)) {
 			c.set("user", null);
 			c.set("authVia", null);

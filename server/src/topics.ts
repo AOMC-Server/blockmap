@@ -6,6 +6,7 @@ import { dimensions, mapInfo, revisions as revisionsTable } from "./db/schema";
 import type { Events, Family, MapEvent, RevisionEvent } from "./events";
 import { erasing, type LiveJob, queueState, waiting } from "./jobs/queue";
 import { progressEvent } from "./jobs/report";
+import { wikiSnapshot } from "./pages";
 import { canSeeUpload } from "./permissions";
 import type { AppEnv } from "./types";
 
@@ -179,6 +180,29 @@ export function mapSnapshot(db: Db): MapEvent {
 	};
 }
 
+const wikiEvent = z.object({
+	kind: z
+		.enum(["page", "home", "none"])
+		.describe(
+			"`page`: a page was created, saved, renamed, deleted or restored; `home`: the front page was set or cleared; `none`: nothing has changed yet (only in a snapshot)",
+		),
+	pageId: nullableInt.describe("The page that changed"),
+	slug: z
+		.string()
+		.nullable()
+		.describe(
+			"The page's slug now; for `home`, the front page's (`null` when cleared)",
+		),
+	previousSlug: z
+		.string()
+		.nullable()
+		.describe("The slug before a rename; `null` otherwise"),
+	deleted: z.boolean().describe("Whether the page is deleted now"),
+	revisionId: nullableInt.describe(
+		"The page revision that made the change; `null` for `home` and `none`",
+	),
+});
+
 export const topics: { [F in Family]: TopicDef<F> } = {
 	revision: {
 		title: "Revision progress",
@@ -225,6 +249,16 @@ export const topics: { [F in Family]: TopicDef<F> } = {
 		},
 		name: () => "changed",
 		snapshot: (c, id) => (dimensionExists(c.var.db, id) ? {} : null),
+	},
+	wiki: {
+		title: "Wiki",
+		description:
+			"A wiki page was created, saved, renamed, deleted or restored, or the front page was set. Pages are public, so every event says what changed: refetch `GET /api/wiki/pages/{slug}` (for a rename, both `slug` and `previousSlug`) and any list you show. The snapshot is the latest change, whose `revisionId` tells whether you missed one.",
+		messages: {
+			changed: { summary: "A wiki page changed.", schema: wikiEvent },
+		},
+		name: () => "changed",
+		snapshot: (c) => wikiSnapshot(c.var.db),
 	},
 	map: {
 		title: "Map",

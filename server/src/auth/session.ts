@@ -95,7 +95,7 @@ export const authMiddleware = createMiddleware<AppEnv>(async (c, next) => {
 	if (cookie) {
 		const valid = await validateSession(db, cookie);
 		if (valid) {
-			if (!isRead(c.req.method)) {
+			if (!isRead(c.req.method, c.req.path)) {
 				const origin = c.req.header("Origin");
 				if (origin !== new URL(c.var.env.PUBLIC_URL).origin) {
 					return c.json({ error: "bad origin" }, 403);

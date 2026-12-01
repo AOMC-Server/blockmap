@@ -302,6 +302,7 @@ export const MAX_TOKENS_PER_USER = 25;
  * - read: see what the owner sees (private layers, their role); without it GETs are anonymous
  * - upload: upload Xaero exports and delete your own uploads
  * - features: create and edit layers, pins, lines and areas, and share layers
+ * - wiki: create, edit, delete and restore wiki pages
  * - moderate: use moderator powers (delete any upload, restore features, edit dimensions)
  * - manage: use owner powers (members, map invites, map settings); implies moderate
  */
@@ -309,6 +310,7 @@ export const TOKEN_SCOPES = [
 	"read",
 	"upload",
 	"features",
+	"wiki",
 	"moderate",
 	"manage",
 ] as const;

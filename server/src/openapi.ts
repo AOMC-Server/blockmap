@@ -4,7 +4,7 @@ import { describeRoute } from "hono-openapi";
 export const apiDescription = [
 	"Authentication is a session cookie (browser) or `Authorization: Bearer blockmap_…` (scripts).",
 	"Tokens are created on the Settings page or with `POST /api/tokens` (session only).",
-	"A token has scopes (`read`, `upload`, `features`, `moderate`, `manage`) and never more access than its user: without `read`, GETs are answered as to an anonymous visitor; a write outside its scopes answers 403.",
+	"A token has scopes (`read`, `upload`, `features`, `wiki`, `moderate`, `manage`) and never more access than its user: without `read`, GETs are answered as to an anonymous visitor; a write outside its scopes answers 403.",
 	"Writes made with a cookie must come from `PUBLIC_URL` (CSRF check); Bearer requests need no such check.",
 	`Errors are JSON \`{"error": "…"}\`; a request that fails validation (400) also lists \`issues\`, each with a \`path\` and a \`message\`. JSON bodies are limited to ${MAX_JSON_BYTES / 1024 / 1024} MB (413). Resources you may not see answer 404.`,
 	'While the map is in maintenance (`maintenance` in `GET /api/map`), writes by anyone but owners answer 503 with `reason: "maintenance"`.',
@@ -39,6 +39,11 @@ export const tags = [
 		name: "Players",
 		description:
 			"Minecraft players that pins, lines and areas are attributed to, as owner or builder. Players are Minecraft accounts known by their UUID, not site accounts; their names and heads come from Mojang.",
+	},
+	{
+		name: "Wiki",
+		description:
+			"The wiki: pages written in Markdown with revisions, redirects, backlinks, full-text search and property filters. Pages are public (anonymous reads are fine); logged-in users are editors by default. Creating, saving, renaming, deleting and restoring pages needs a token with the `wiki` scope (the front page needs `manage`). A page is addressed by its slug: its title with spaces turned into `_`, the first letter uppercase, compared ignoring case. Titles can't contain `/`, so a slug is a single path segment. Saves send the revision they started from (`baseRevisionId`) and are refused with 409 when there is a newer one. Maintenance mode makes the wiki read-only.",
 	},
 	{
 		name: "Files",

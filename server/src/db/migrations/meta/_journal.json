@@ -169,6 +169,20 @@
       "when": 1795472473656,
       "tag": "0023_feature_layers",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796148632365,
+      "tag": "0024_wiki_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796149143876,
+      "tag": "0025_wiki_token_scope",
+      "breakpoints": true
     }
   ]
 }

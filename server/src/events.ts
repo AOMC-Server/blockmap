@@ -1,3 +1,5 @@
+import type { WikiEvent } from "@blockmap/shared/wikiApi";
+
 /**
  * What the server pushes to clients, by topic family. A topic is a family, or a family and a
  * key (`revision:12`, `layers:3`). Every push goes through one `EventHub`; `topics.ts` says how
@@ -70,6 +72,7 @@ export type Events = {
 	layers: Invalidation;
 	map: MapEvent;
 	queue: QueueEvent;
+	wiki: WikiEvent;
 };
 
 export type Family = keyof Events;

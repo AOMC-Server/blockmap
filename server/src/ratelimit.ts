@@ -33,7 +33,11 @@ export const SHORT_LINK_RATE_LIMIT = 30;
 
 export const limitWrites = createMiddleware<AppEnv>(async (c, next) => {
 	const { user, svc } = c.var;
-	if (user && !isRead(c.req.method) && !svc.writeLimiter.hit(user.id))
+	if (
+		user &&
+		!isRead(c.req.method, c.req.path) &&
+		!svc.writeLimiter.hit(user.id)
+	)
 		return c.json({ error: "too many changes, slow down" }, 429);
 	await next();
 });

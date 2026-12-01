@@ -46,6 +46,10 @@ const SCOPE_INFO: Record<TokenScope, { label: string; hint: string }> = {
 		label: "Layers and features",
 		hint: "Create and edit layers, pins, lines, and areas, and manage layer sharing.",
 	},
+	wiki: {
+		label: "Wiki",
+		hint: "Create, edit, delete and restore wiki pages.",
+	},
 	moderate: {
 		label: "Moderate",
 		hint: "Moderator permissions: delete any upload, restore features, and manage dimensions.",

@@ -35,6 +35,7 @@ import { revisionRoutes } from "./routes/revisions";
 import { staticRoutes } from "./routes/static";
 import { statsRoutes } from "./routes/stats";
 import { tokenRoutes } from "./routes/tokens";
+import { wikiRoutes } from "./routes/wiki";
 import type { Services } from "./services";
 import { siteName } from "./siteName";
 import type { AppEnv } from "./types";
@@ -114,11 +115,17 @@ export function createApp({ db, env, services, fetch: fetchFn }: AppDeps) {
 			c.set("map", map);
 			// A token writes with no more of its user's powers than its scopes allow.
 			const cap =
-				c.var.scopes && !isRead(c.req.method) ? roleCap(c.var.scopes) : null;
+				c.var.scopes && !isRead(c.req.method, c.req.path)
+					? roleCap(c.var.scopes)
+					: null;
 			c.set("role", cap && !atLeast(cap, role) ? cap : role);
 			const readOnly = isReadOnly(role, map.maintenance);
 			c.set("readOnly", readOnly);
-			if (readOnly && !isRead(c.req.method) && !worksInMaintenance(c.req.path))
+			if (
+				readOnly &&
+				!isRead(c.req.method, c.req.path) &&
+				!worksInMaintenance(c.req.path)
+			)
 				return c.json(
 					{
 						error:
@@ -133,6 +140,7 @@ export function createApp({ db, env, services, fetch: fetchFn }: AppDeps) {
 		.use("/api/features/*", limitWrites)
 		.use("/api/files/*", limitWrites)
 		.use("/api/players/*", limitWrites)
+		.use("/api/wiki/*", limitWrites)
 		.route("/auth", authRoutes(fetchFn))
 		.route("/api/me", meRoutes)
 		.route("/api/tokens", tokenRoutes)
@@ -147,6 +155,7 @@ export function createApp({ db, env, services, fetch: fetchFn }: AppDeps) {
 		.route("/api/features", featureRoutes)
 		.route("/api/players", playerRoutes(services.mojang))
 		.route("/api/files", fileRoutes)
+		.route("/api/wiki", wikiRoutes)
 		.route("/api/stats", statsRoutes)
 		.route("/api/links", linkRoutes)
 		.route("/s", shortLinkRedirect)

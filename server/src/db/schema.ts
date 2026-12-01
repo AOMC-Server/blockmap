@@ -11,6 +11,7 @@ import {
 	TOKEN_SCOPES,
 	type TokenScope,
 } from "@blockmap/shared";
+import { sql } from "drizzle-orm";
 import {
 	type AnySQLiteColumn,
 	blob,
@@ -20,6 +21,7 @@ import {
 	real,
 	sqliteTable,
 	text,
+	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 /** The values of a zod enum, as drizzle wants them. */
@@ -78,6 +80,8 @@ export const mapInfo = sqliteTable("map_info", {
 	maintenance: bool("maintenance").notNull().default(false),
 	/** Set when the tile history must be rebuilt from the uploads' patches; queued on boot. */
 	rebuildPending: bool("recompute_pending").notNull().default(false),
+	/** The wiki's front page; null: none chosen. */
+	homePageId: integer("home_page_id").references(() => pages.id),
 	createdAt: createdAt(),
 });
 
@@ -246,6 +250,9 @@ export const layers = sqliteTable(
 			.notNull()
 			.default("public"),
 		sortOrder: integer("sort_order").notNull().default(0),
+		/** The wiki page about the layer, and the section of it (a heading's anchor); the section is null for the whole page. */
+		pageId: integer("page_id").references(() => pages.id),
+		pageSection: text("page_section"),
 		createdBy: text("created_by")
 			.notNull()
 			.references(() => users.id),
@@ -338,12 +345,16 @@ export const featureRevisions = sqliteTable(
 			.$type<number[]>()
 			.notNull()
 			.default([]),
+		/** The wiki page the feature links to, as of this revision, and the section of it (a heading's anchor). */
+		pageId: integer("page_id").references(() => pages.id),
+		pageSection: text("page_section"),
 	},
 	(t) => [
 		index("feature_revisions_feature").on(t.featureId, t.createdAt),
 		index("feature_revisions_author").on(t.authorId),
 		index("feature_revisions_layer").on(t.layerId),
 		index("feature_revisions_owner").on(t.ownerId),
+		index("feature_revisions_page").on(t.pageId),
 	],
 );
 
@@ -365,6 +376,9 @@ export const players = sqliteTable(
 		skinUrl: text("skin_url"),
 		/** When the name and skin were last checked with Mojang; 0 = never (added by an import). */
 		checkedAt: integer("checked_at").notNull().default(0),
+		/** The wiki page about the player, and the section of it (a heading's anchor). */
+		pageId: integer("page_id").references(() => pages.id),
+		pageSection: text("page_section"),
 		createdBy: text("created_by").references(() => users.id, {
 			onDelete: "set null",
 		}),
@@ -395,6 +409,126 @@ export const featurePlayers = sqliteTable(
 		primaryKey({ columns: [t.featureId, t.playerId, t.role] }),
 		index("feature_players_player").on(t.playerId),
 	],
+);
+
+/** The identity of a wiki page; what it says is in page_revisions. */
+export const pages = sqliteTable("pages", {
+	id: id(),
+	createdAt: createdAt(),
+});
+
+/** Append-only, like feature_revisions. Everything below it in this section is derived from it. */
+export const pageRevisions = sqliteTable(
+	"page_revisions",
+	{
+		id: id(),
+		pageId: integer("page_id")
+			.notNull()
+			.references(() => pages.id, { onDelete: "cascade" }),
+		authorId: text("author_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: createdAt(),
+		deleted: bool("deleted").notNull().default(false),
+		title: text("title").notNull(),
+		/** Markdown, with an optional front matter block of properties. */
+		body: text("body").notNull(),
+		comment: text("comment").notNull().default(""),
+	},
+	(t) => [
+		index("page_revisions_page").on(t.pageId, t.createdAt),
+		index("page_revisions_author").on(t.authorId),
+	],
+);
+
+/**
+ * The latest revision of each page, with what is read from its body. Rewritten by
+ * insertPageRevision; rebuildPageIndex makes it again from page_revisions alone.
+ */
+export const pageCurrent = sqliteTable(
+	"page_current",
+	{
+		pageId: integer("page_id")
+			.primaryKey()
+			.references(() => pages.id, { onDelete: "cascade" }),
+		revisionId: integer("revision_id").notNull(),
+		title: text("title").notNull(),
+		slug: text("slug").notNull(),
+		/** slugKey(slug): slugs with the same key are the same page. */
+		slugKey: text("slug_key").notNull(),
+		/** Markdown source of the first paragraph. */
+		summary: text("summary").notNull(),
+		properties: text("properties", { mode: "json" })
+			.$type<Record<string, string>>()
+			.notNull(),
+		/** The author of the latest revision. */
+		authorId: text("author_id")
+			.notNull()
+			.references(() => users.id),
+		/** The author of the first revision. */
+		createdBy: text("created_by")
+			.notNull()
+			.references(() => users.id),
+		updatedAt: integer("updated_at").notNull(),
+		deleted: bool("deleted").notNull().default(false),
+	},
+	(t) => [
+		// A slug belongs to one live page; deleted pages let go of theirs.
+		uniqueIndex("page_current_live_slug")
+			.on(t.slugKey)
+			.where(sql`${t.deleted} = 0`),
+		index("page_current_slug").on(t.slugKey),
+		index("page_current_updated").on(t.updatedAt),
+	],
+);
+
+/** Where the live pages link to (pages, by slug key; they need not exist). */
+export const pageLinks = sqliteTable(
+	"page_links",
+	{
+		fromPageId: integer("from_page_id")
+			.notNull()
+			.references(() => pages.id, { onDelete: "cascade" }),
+		toSlugKey: text("to_slug_key").notNull(),
+		/** The slug as written in the link, for naming a page that does not exist yet. */
+		toSlug: text("to_slug").notNull(),
+		toSection: text("to_section"),
+	},
+	(t) => [
+		index("page_links_to").on(t.toSlugKey),
+		index("page_links_from").on(t.fromPageId),
+	],
+);
+
+/** One row per value of each property of a live page; a list property (`a, b`) has a row for each item. */
+export const pageProperties = sqliteTable(
+	"page_properties",
+	{
+		pageId: integer("page_id")
+			.notNull()
+			.references(() => pages.id, { onDelete: "cascade" }),
+		key: text("key").notNull(),
+		value: text("value").notNull(),
+		/** The value in lowercase, for comparing. */
+		valueKey: text("value_key").notNull(),
+	},
+	(t) => [
+		index("page_properties_value").on(t.key, t.valueKey),
+		index("page_properties_page").on(t.pageId),
+	],
+);
+
+/** Old slugs of pages that were renamed. */
+export const pageRedirects = sqliteTable(
+	"page_redirects",
+	{
+		slugKey: text("slug_key").primaryKey(),
+		slug: text("slug").notNull(),
+		pageId: integer("page_id")
+			.notNull()
+			.references(() => pages.id, { onDelete: "cascade" }),
+	},
+	(t) => [index("page_redirects_page").on(t.pageId)],
 );
 
 export const invites = sqliteTable("invites", {

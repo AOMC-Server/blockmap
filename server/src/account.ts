@@ -11,6 +11,8 @@ import {
 	layerMembers,
 	layers,
 	members,
+	pageCurrent,
+	pageRevisions,
 	revisions,
 	sessions,
 	shortLinks,
@@ -95,6 +97,12 @@ export function exportAccount(db: Db, userId: string) {
 			.where(eq(featureRevisions.authorId, userId))
 			.all()
 			.map(({ authorId: _, ...f }) => f),
+		pageEdits: db
+			.select()
+			.from(pageRevisions)
+			.where(eq(pageRevisions.authorId, userId))
+			.all()
+			.map(({ authorId: _, ...p }) => p),
 		invitesCreated: db
 			.select({
 				id: invites.id,
@@ -203,6 +211,18 @@ export function deleteAccount(db: Db, userId: string): DeleteResult {
 			tx.update(featureRevisions)
 				.set({ authorId: placeholder })
 				.where(eq(featureRevisions.authorId, userId))
+				.run();
+			tx.update(pageRevisions)
+				.set({ authorId: placeholder })
+				.where(eq(pageRevisions.authorId, userId))
+				.run();
+			tx.update(pageCurrent)
+				.set({ authorId: placeholder })
+				.where(eq(pageCurrent.authorId, userId))
+				.run();
+			tx.update(pageCurrent)
+				.set({ createdBy: placeholder })
+				.where(eq(pageCurrent.createdBy, userId))
 				.run();
 			tx.update(fileEntries)
 				.set({ uploadedBy: placeholder })
