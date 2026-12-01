@@ -7,6 +7,7 @@ import { EditorRoute } from "./Editor";
 import { WikiFrame } from "./Frame";
 import { HistoryRoute } from "./History";
 import { subscribeWiki } from "./live";
+import { WikiDialogs } from "./PageDialogs";
 import { parseWikiRoute, type WikiRoute } from "./route";
 import { installRouter, scrollPageToTop, wikiLocation } from "./router";
 import { AllPages, SpecialRoute } from "./Special";
@@ -37,7 +38,12 @@ export function WikiApp() {
 			</WikiFrame>
 		);
 	const route = parseWikiRoute(loc.pathname, loc.search) ?? { kind: "unknown" };
-	return <WikiView route={route} />;
+	return (
+		<>
+			<WikiView route={route} />
+			<WikiDialogs />
+		</>
+	);
 }
 
 function WikiView(props: { route: WikiRoute }) {

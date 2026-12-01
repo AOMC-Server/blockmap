@@ -457,6 +457,42 @@
 	color: var(--muted);
 }
 
+.dialog-result-title {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+/* The features picked for a page: their rows, each with a × to take it out again. */
+.feature-chosen {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.feature-chosen-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px 6px 10px;
+	background: var(--s2);
+	border-radius: var(--radius-sm);
+}
+
+.feature-chosen-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.feature-chosen-row .btn.close {
+	flex: none;
+}
+
 .picture-preview {
 	display: block;
 	max-width: 100%;

@@ -101,13 +101,11 @@ function ArticleMeta(props: { page: WikiPage; onMap: OnMap }) {
 			)}
 			{summary !== null && (
 				<span class="wiki-onmap">
-					<span>On the map: {summary}</span>
+					On the map: {summary}
 					<span class="wiki-sep" aria-hidden="true">
 						·
 					</span>
-					<AppLink href={onMap.mapHref} class="btn small">
-						Show on map
-					</AppLink>
+					<AppLink href={onMap.mapHref}>Show on map</AppLink>
 				</span>
 			)}
 		</div>

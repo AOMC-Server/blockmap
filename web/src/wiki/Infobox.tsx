@@ -7,16 +7,17 @@ import type {
 	WikiPage,
 } from "@blockmap/shared/wikiApi";
 import { type ComponentChildren, Fragment } from "preact";
+import { useState } from "preact/hooks";
 import { api, attempt, showNotice } from "../api";
 import { featureTitle, pointsOf, TYPE_LABEL } from "../featureInfo";
 import { setLayerPage, updateFeature } from "../layers";
-import { featureMapUrl } from "../players";
+import { featureMapUrl, playerPageUrl } from "../players";
 import { currentMap } from "../state";
-import { PlayerLink } from "../ui/PlayerHead";
+import { PlayerHead, PlayerLink } from "../ui/PlayerHead";
 import { AppLink } from "./AppLink";
 import type { MarkupContext } from "./context";
 import { wikiWritable } from "./data";
-import { LayerLink, PlayerList } from "./dataDirectives";
+import { LayerLink } from "./dataDirectives";
 import { openLinkDialog } from "./dialogs";
 import type { Layer, OnMap } from "./linked";
 import { libraryImageSrc } from "./links";
@@ -123,6 +124,9 @@ export function Infobox(props: {
 const countOf = (l: WikiLinked) =>
 	l.features.length + l.layers.length + l.players.length;
 
+/** Linked rows shown before "Show all", on a narrow screen (see wiki.css). */
+const ROWS_BEFORE_MORE = 3;
+
 /** What on the map links to the page, grouped by the section it names (headings by title, from two groups on). */
 function OnMapList(props: {
 	page: WikiPage;
@@ -134,6 +138,7 @@ function OnMapList(props: {
 	context: MarkupContext;
 }) {
 	const { page, onMap, linked, sections, compact, linkable, context } = props;
+	const [expanded, setExpanded] = useState(false);
 	const groups = groupBySection(
 		[...linked.features, ...linked.layers, ...linked.players],
 		sections.map((s) => s.anchor),
@@ -142,9 +147,27 @@ function OnMapList(props: {
 	const titleOf = (section: string | null) =>
 		sections.find((s) => s.anchor === section)?.title || section || "";
 	const view = onMap.view;
+	// The order the rows are drawn in: on a narrow screen the ones after the first few wait for "Show all".
+	const order = groups.flatMap((group) => [
+		...linked.features
+			.filter((f) => f.section === group.section)
+			.map((f) => `f${f.id}`),
+		...linked.layers
+			.filter((l) => l.section === group.section)
+			.map((l) => `l${l.id}`),
+		...linked.players
+			.filter((p) => p.section === group.section)
+			.map((p) => `p${p.id}`),
+	]);
+	const collapsed = (key: string) => order.indexOf(key) >= ROWS_BEFORE_MORE;
+	const dimensions = new Set(linked.features.map((f) => f.dimension));
+	const total = countOf(linked);
 
 	return (
-		<section class="wiki-linked-section" aria-label="On the map">
+		<section
+			class={expanded ? "wiki-linked-section expanded" : "wiki-linked-section"}
+			aria-label="On the map"
+		>
 			{!compact && <h2 class="wiki-infobox-heading">On the map</h2>}
 			{!compact && view?.imageUrl && (
 				<AppLink
@@ -180,6 +203,8 @@ function OnMapList(props: {
 										key={`f${f.id}`}
 										feature={f}
 										layer={onMap.layerOf.get(f.id)}
+										showDimension={dimensions.size > 1}
+										collapsed={collapsed(`f${f.id}`)}
 										linkable={linkable}
 										context={context}
 									/>
@@ -190,6 +215,7 @@ function OnMapList(props: {
 									<LayerRow
 										key={`l${l.id}`}
 										layer={l}
+										collapsed={collapsed(`l${l.id}`)}
 										linkable={linkable}
 										context={context}
 									/>
@@ -197,16 +223,31 @@ function OnMapList(props: {
 							{linked.players
 								.filter((p) => p.section === section)
 								.map((p) => (
-									<PlayerRow key={`p${p.id}`} player={p} linkable={linkable} />
+									<PlayerRow
+										key={`p${p.id}`}
+										player={p}
+										collapsed={collapsed(`p${p.id}`)}
+										linkable={linkable}
+									/>
 								))}
 						</ul>
 					</div>
 				);
 			})}
-			{linkable && countOf(linked) === 0 && (
+			{linkable && total === 0 && (
 				<p class="wiki-linked-empty">
 					Not on the map yet. Link a feature, layer or player.
 				</p>
+			)}
+			{total > ROWS_BEFORE_MORE && (
+				<button
+					type="button"
+					class="btn small wide wiki-linked-more"
+					aria-expanded={expanded}
+					onClick={() => setExpanded((open) => !open)}
+				>
+					{expanded ? "Show fewer" : `Show all ${total}`}
+				</button>
 			)}
 			{linkable && (
 				<button
@@ -269,19 +310,38 @@ function UnlinkButton(props: { label: string; onClick: () => void }) {
 	);
 }
 
+/** A linked feature: its type and name, then where it is and the heads of its owner and builders. */
 function FeatureRow(props: {
 	feature: WikiLinkedFeature;
 	layer: Layer | undefined;
+	showDimension: boolean;
+	collapsed: boolean;
 	linkable: boolean;
 	context: MarkupContext;
 }) {
-	const { feature: f, layer, linkable, context } = props;
+	const {
+		feature: f,
+		layer,
+		showDimension,
+		collapsed,
+		linkable,
+		context,
+	} = props;
 	const title = featureTitle(f);
 	const centre = centreOf(pointsOf(f));
+	const where: string[] = [
+		...(showDimension ? [dimensionName(f.dimension)] : []),
+		...(centre ? [`${centre[0]}, ${centre[1]}`] : []),
+		...(layer ? [layer.name] : []),
+	];
 	return (
-		<li class="wiki-linked-row">
-			<div class="wiki-linked-name">
-				<span class="wiki-linked-type">{TYPE_LABEL[f.type]}</span>{" "}
+		<li
+			class={
+				collapsed ? "wiki-linked-row wiki-linked-collapsed" : "wiki-linked-row"
+			}
+		>
+			<div class="wiki-linked-line">
+				<span class="wiki-linked-type">{TYPE_LABEL[f.type]}</span>
 				<AppLink
 					href={featureMapUrl({
 						id: f.id,
@@ -293,34 +353,21 @@ function FeatureRow(props: {
 				>
 					{title}
 				</AppLink>
-			</div>
-			{linkable && (
-				<UnlinkButton label={title} onClick={() => void unlinkFeature(f)} />
-			)}
-			<div class="wiki-linked-meta">
-				{dimensionName(f.dimension)}
-				{centre && `, ${centre[0]}, ${centre[1]}`}
-				{layer && (
-					<>
-						{" · "}
-						<LayerLink
-							layer={layer}
-							dimension={f.dimension}
-							context={context}
-						/>
-					</>
+				{linkable && (
+					<UnlinkButton label={title} onClick={() => void unlinkFeature(f)} />
 				)}
 			</div>
-			{(f.owner || f.builders.length > 0) && (
-				<div class="wiki-linked-people">
-					{f.owner && (
-						<span>
-							Owner <PlayerLink player={f.owner} />
-						</span>
-					)}
-					{f.builders.length > 0 && (
-						<span>
-							Builders <PlayerList players={f.builders} />
+			{(where.length > 0 || f.owner || f.builders.length > 0) && (
+				<div class="wiki-linked-meta">
+					{where.length > 0 && <span>{where.join(" · ")}</span>}
+					{(f.owner || f.builders.length > 0) && (
+						<span class="wiki-linked-heads">
+							{f.owner && (
+								<Head player={f.owner} title={`Owner: ${f.owner.name}`} />
+							)}
+							{f.builders.map((b) => (
+								<Head key={b.id} player={b} title={`Builder: ${b.name}`} />
+							))}
 						</span>
 					)}
 				</div>
@@ -329,49 +376,74 @@ function FeatureRow(props: {
 	);
 }
 
+/** A player's face, linked to their page: the title says what they are for the feature. */
+function Head(props: { player: { id: number; name: string }; title: string }) {
+	return (
+		<a href={playerPageUrl(props.player)} class="wiki-linked-head">
+			<PlayerHead player={props.player} size={16} title={props.title} />
+		</a>
+	);
+}
+
 function LayerRow(props: {
 	layer: WikiLinkedLayer;
+	collapsed: boolean;
 	linkable: boolean;
 	context: MarkupContext;
 }) {
-	const { layer, linkable, context } = props;
+	const { layer, collapsed, linkable, context } = props;
 	return (
-		<li class="wiki-linked-row">
-			<div class="wiki-linked-name">
-				<span class="wiki-linked-type">Layer</span>{" "}
+		<li
+			class={
+				collapsed ? "wiki-linked-row wiki-linked-collapsed" : "wiki-linked-row"
+			}
+		>
+			<div class="wiki-linked-line">
+				<span class="wiki-linked-type">Layer</span>
 				<LayerLink
 					layer={layer}
 					dimension={layer.dimension}
 					context={context}
 				/>
+				{linkable && (
+					<UnlinkButton
+						label={`the layer ${layer.name}`}
+						onClick={() => void unlinkLayer(layer)}
+					/>
+				)}
 			</div>
-			{linkable && (
-				<UnlinkButton
-					label={`the layer ${layer.name}`}
-					onClick={() => void unlinkLayer(layer)}
-				/>
-			)}
 			<div class="wiki-linked-meta">
-				{dimensionName(layer.dimension)}
-				{layer.visibility === "private" && " · private"}
+				<span>
+					{dimensionName(layer.dimension)}
+					{layer.visibility === "private" && " · private"}
+				</span>
 			</div>
 		</li>
 	);
 }
 
-function PlayerRow(props: { player: WikiLinkedPlayer; linkable: boolean }) {
-	const { player, linkable } = props;
+function PlayerRow(props: {
+	player: WikiLinkedPlayer;
+	collapsed: boolean;
+	linkable: boolean;
+}) {
+	const { player, collapsed, linkable } = props;
 	return (
-		<li class="wiki-linked-row">
-			<div class="wiki-linked-name">
+		<li
+			class={
+				collapsed ? "wiki-linked-row wiki-linked-collapsed" : "wiki-linked-row"
+			}
+		>
+			<div class="wiki-linked-line">
+				<span class="wiki-linked-type">Player</span>
 				<PlayerLink player={player} />
+				{linkable && (
+					<UnlinkButton
+						label={player.name}
+						onClick={() => void unlinkPlayer(player)}
+					/>
+				)}
 			</div>
-			{linkable && (
-				<UnlinkButton
-					label={player.name}
-					onClick={() => void unlinkPlayer(player)}
-				/>
-			)}
 		</li>
 	);
 }

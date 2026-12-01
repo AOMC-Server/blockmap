@@ -1033,22 +1033,6 @@ img.banner,
 	width: var(--panel-w);
 }
 
-/* The wiki page beside the map: its actions under the title, then its text (see PagePanel). */
-.page-panel-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	padding: 8px 12px 10px;
-	border-bottom: var(--bw) solid var(--line);
-}
-
-.page-map-links {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	margin: 0 0 12px;
-}
-
 /* Layers */
 .new-layer {
 	margin-top: 8px;
