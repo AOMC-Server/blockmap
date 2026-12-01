@@ -42,9 +42,11 @@ export function ArticleRoute(props: {
 	);
 	useScrollToHash(data !== null);
 
+	// A player's page is titled with their name as it is written: the address of an older page
+	// starts with a capital whatever the name does.
 	if (data === null)
 		return (
-			<WikiFrame title={titleOfSlug(slug)}>
+			<WikiFrame title={player ? player.player.name : titleOfSlug(slug)}>
 				{state.error ? (
 					<ErrorBox message={state.error} onRetry={state.reload} />
 				) : (
