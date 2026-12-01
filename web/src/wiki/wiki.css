@@ -1,0 +1,256 @@
+/*
+ * Rendered wiki markup (web/src/wiki/Markup.tsx). Only block-ui tokens are used, so it follows
+ * the light and dark modes, the dimension palettes and the four styles.
+ */
+.wiki-markup,
+.wiki-markup-inline {
+	overflow-wrap: break-word;
+}
+
+.wiki-markup {
+	line-height: 1.55;
+}
+
+.wiki-markup > :first-child {
+	margin-top: 0;
+}
+
+.wiki-markup > :last-child {
+	margin-bottom: 0;
+}
+
+.wiki-markup
+	:is(p, ul, ol, blockquote, pre, .wiki-table-wrap, .wiki-callout, details) {
+	margin: 0 0 12px;
+}
+
+.wiki-markup :is(h2, h3, h4, h5, h6) {
+	position: relative;
+	margin: 22px 0 10px;
+	scroll-margin-top: 64px;
+}
+
+.wiki-markup h2 {
+	padding-bottom: 4px;
+	border-bottom: 2px solid var(--s2);
+}
+
+.wiki-markup :is(h3, h4, h5, h6) {
+	font-size: calc(var(--display-size) * 0.8);
+}
+
+.wiki-markup :is(h5, h6) {
+	font-size: calc(var(--display-size) * 0.65);
+}
+
+/* The "#" that links to a section, shown while pointing at (or tabbing to) the heading. */
+.wiki-markup .wiki-anchor {
+	margin-left: 8px;
+	color: var(--faint);
+	font-family: var(--sans);
+	font-size: 0.7em;
+	text-decoration: none;
+	opacity: 0;
+}
+
+.wiki-markup :is(h2, h3, h4, h5, h6):is(:hover, :focus-within) .wiki-anchor,
+.wiki-markup .wiki-anchor:focus-visible {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.wiki-markup .wiki-anchor {
+		opacity: 0.6;
+	}
+}
+
+.wiki-markup :is(ul, ol) {
+	padding-left: 1.6em;
+}
+
+.wiki-markup li > :is(ul, ol) {
+	margin: 4px 0 0;
+}
+
+.wiki-markup li.wiki-task {
+	list-style: none;
+	margin-left: -1.4em;
+}
+
+.wiki-markup li.wiki-task > input {
+	margin: 0 6px 0 0;
+	vertical-align: middle;
+}
+
+.wiki-markup hr {
+	margin: 16px 0;
+	border: 0;
+	border-top: 2px solid var(--s2);
+}
+
+.wiki-markup blockquote {
+	padding: 4px 14px;
+	color: var(--muted);
+	border-left: 4px solid var(--s3);
+	background: var(--s1);
+}
+
+.wiki-markup blockquote > :last-child {
+	margin-bottom: 0;
+}
+
+.wiki-markup code {
+	font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.wiki-markup pre.wiki-code {
+	overflow-x: auto;
+	padding: 10px 12px;
+	background: var(--well);
+	border: 1px solid var(--s3);
+	border-radius: var(--radius-sm);
+}
+
+.wiki-markup pre.wiki-code code {
+	padding: 0;
+	border: 0;
+	background: none;
+	word-break: normal;
+	white-space: pre;
+}
+
+.wiki-markup .wiki-image {
+	max-width: 100%;
+	height: auto;
+}
+
+/* Links to pages that don't exist yet. */
+.wiki-markup a.wiki-missing,
+.wiki-markup-inline a.wiki-missing {
+	color: var(--err);
+}
+
+.wiki-markup a.wiki-missing:hover,
+.wiki-markup-inline a.wiki-missing:hover {
+	color: var(--danger-hi);
+}
+
+/* Tables scroll sideways inside their own box instead of stretching the page. */
+.wiki-markup .wiki-table-wrap {
+	overflow-x: auto;
+}
+
+.wiki-markup table {
+	border-collapse: collapse;
+	min-width: 50%;
+	font-size: 14px;
+}
+
+.wiki-markup :is(th, td) {
+	padding: 6px 10px;
+	text-align: left;
+	vertical-align: top;
+	border: 1px solid var(--s3);
+}
+
+.wiki-markup th {
+	background: var(--s2);
+	white-space: nowrap;
+}
+
+.wiki-markup tbody tr:nth-child(even) {
+	background: var(--s1);
+}
+
+/* Callouts: the title keeps them apart without relying on colour alone. */
+.wiki-markup .wiki-callout {
+	border: var(--bw) solid var(--line);
+	border-left-width: 6px;
+	border-left-color: var(--callout, var(--chrome));
+	background: var(--s1);
+	color: var(--text);
+}
+
+.wiki-markup .wiki-callout-warning {
+	--callout: var(--warn);
+}
+
+.wiki-markup .wiki-callout-title {
+	padding: 5px 12px;
+	font-weight: bold;
+	background: var(--s2);
+}
+
+.wiki-markup .wiki-callout-body {
+	padding: 8px 12px;
+}
+
+.wiki-markup .wiki-callout-body > :last-child {
+	margin-bottom: 0;
+}
+
+.wiki-markup .wiki-spoiler {
+	border: var(--bw) solid var(--line);
+	background: var(--s1);
+}
+
+.wiki-markup .wiki-spoiler > summary {
+	padding: 6px 12px;
+	cursor: pointer;
+	font-weight: bold;
+	background: var(--s2);
+}
+
+.wiki-markup .wiki-spoiler > summary:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.wiki-markup .wiki-spoiler-body {
+	padding: 8px 12px;
+}
+
+.wiki-markup .wiki-spoiler-body > :last-child {
+	margin-bottom: 0;
+}
+
+/* What an editor is warned about, such as an unknown directive. */
+.wiki-directive-warning {
+	display: inline-block;
+	padding: 0 6px;
+	font-size: 12px;
+	color: var(--on-warn);
+	background: var(--warn);
+	border-radius: var(--radius-sm);
+}
+
+.wiki-markup .wiki-footnote-ref {
+	font-size: 0.75em;
+	line-height: 0;
+}
+
+.wiki-markup .wiki-footnotes {
+	margin-top: 24px;
+	font-size: 13px;
+	color: var(--muted);
+}
+
+.wiki-markup .wiki-footnotes ol {
+	margin: 0;
+}
+
+.wiki-markup .wiki-footnotes li {
+	scroll-margin-top: 64px;
+}
+
+.wiki-markup .wiki-footnotes li:target {
+	background: var(--s1);
+}
+
+.wiki-markup .wiki-footnotes p {
+	margin: 0 0 4px;
+}
+
+.wiki-markup .wiki-footnote-back {
+	text-decoration: none;
+}

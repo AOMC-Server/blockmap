@@ -4,6 +4,7 @@
  * in main.tsx; what is here is the map screen, the map's palettes and what the library leaves to
  * the app: where its panels, bossbars and toasts sit.
  */
+@import "./wiki/wiki.css";
 :root {
 	--hotbar-h: 64px;
 	--above-hotbar: calc(var(--safe-bottom) + var(--hotbar-h) + 16px);
