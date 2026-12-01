@@ -166,7 +166,7 @@ async function runStep(page: Page, step: Step) {
 			await page.keyboard.press(step.arg);
 			break;
 		case "fill": {
-			const at = step.arg.indexOf("=");
+			const at = fillSplit(step.arg);
 			if (at < 1)
 				throw new Error(`--fill takes selector=text, got "${step.arg}"`);
 			await page.fill(step.arg.slice(0, at), step.arg.slice(at + 1), {
@@ -179,6 +179,22 @@ async function runStep(page: Page, step: Step) {
 			break;
 	}
 	await settle(page);
+}
+
+/** Where `selector=text` splits: the first `=` outside the selector's [ ] and quotes. */
+function fillSplit(arg: string): number {
+	let depth = 0;
+	let quote: string | null = null;
+	for (let i = 0; i < arg.length; i++) {
+		const c = arg[i];
+		if (quote) {
+			if (c === quote) quote = null;
+		} else if (c === '"' || c === "'") quote = c;
+		else if (c === "[") depth++;
+		else if (c === "]") depth--;
+		else if (c === "=" && depth === 0) return i;
+	}
+	return -1;
 }
 
 type Result = { text: string; file?: string; failed: boolean };
