@@ -1,11 +1,14 @@
+import type { ErrorBody } from "@aomc-server/block-ui/errors";
 import { moveItem } from "@aomc-server/block-ui/reorder";
 import type {
 	CreateLayer,
 	FeatureInput,
 	UpdateLayer,
 } from "@blockmap/shared/features";
+import type { PageLinkInput } from "@blockmap/shared/pageLinks";
 import { api, attempt, ok, type Res, run, showNotice } from "./api";
 import { dimSlug, layersData, rev } from "./state";
+import { type PageSave, pageIssueOf } from "./wiki/pageLinks";
 
 let loadSeq = 0;
 
@@ -59,14 +62,29 @@ export function deleteLayer(id: number) {
 	);
 }
 
-export async function createFeature(layerId: number, input: FeatureInput) {
-	const out = await mutate(() =>
+/** A refused save: the problem with the page link goes back to the caller, anything else is told to the user. */
+function refusal(res: {
+	error: string;
+	detail: ErrorBody | null;
+}): Extract<PageSave, { saved: false }> {
+	const pageIssue = pageIssueOf(res.detail);
+	if (pageIssue === null) showNotice(res.error, "error");
+	return { saved: false, pageIssue };
+}
+
+export async function createFeature(
+	layerId: number,
+	input: FeatureInput,
+): Promise<PageSave> {
+	const res = await attempt(() =>
 		api.api.layers[":id"].features.$post({
 			param: { id: String(layerId) },
 			json: input,
 		}),
 	);
-	return out?.feature ?? null;
+	if (!res.ok) return refusal(res);
+	await loadLayers();
+	return { saved: true };
 }
 
 export function addFeatureToLayer(featureId: number, layerId: number) {
@@ -87,7 +105,11 @@ export function removeFeatureFromLayer(featureId: number, layerId: number) {
 
 export type FeatureUpdate =
 	| { saved: true }
-	| { saved: false; conflict: { revisionId: number } | null };
+	| {
+			saved: false;
+			conflict: { revisionId: number } | null;
+			pageIssue: string | null;
+	  };
 
 /**
  * Saves changes to a feature made on top of `baseRevisionId`. If someone changed it meanwhile
@@ -120,10 +142,23 @@ export async function updateFeature(
 		return {
 			saved: false,
 			conflict: current === undefined ? null : { revisionId: current },
+			pageIssue: null,
 		};
 	}
-	showNotice(res.error, "error");
-	return { saved: false, conflict: null };
+	return { ...refusal(res), conflict: null };
+}
+
+/** Links a layer to a wiki page, or removes the link with null. */
+export async function setLayerPage(
+	id: number,
+	page: PageLinkInput | null,
+): Promise<PageSave> {
+	const res = await attempt(() =>
+		api.api.layers[":id"].$patch({ param: { id: String(id) }, json: { page } }),
+	);
+	if (!res.ok) return refusal(res);
+	await loadLayers();
+	return { saved: true };
 }
 
 /**

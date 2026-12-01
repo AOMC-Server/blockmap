@@ -1,3 +1,4 @@
+import { upgradeLegacyQuery } from "@blockmap/shared/legacyLink";
 import { convertView, type View } from "@blockmap/shared/view";
 import { batch, effect, signal } from "@preact/signals";
 import type { InferResponseType } from "hono/client";
@@ -6,9 +7,10 @@ import { subscribe } from "./events";
 import { pointsOf } from "./featureInfo";
 import { drawFilter, exemptFromFilter, setSharedFilter } from "./filter";
 import { loadLayers } from "./layers";
-import { boundsOf } from "./map/geometry";
+import { boundsOf, type Pt } from "./map/geometry";
 import { MapView } from "./map/MapView";
 import type { TileLookup } from "./map/tileLayer";
+import { keepPanelsApart, openWikiPage, pageOpen } from "./pageOpen";
 import { buildRenderLayers } from "./renderLayers";
 import {
 	loadPosition,
@@ -225,6 +227,68 @@ export function goToFeature(f: FeatureData) {
 	});
 }
 
+/** Moves the map to show these features, in the dimension being viewed. Their layers are switched on if none of them is shown. */
+export function fitFeatures(features: readonly FeatureData[]) {
+	const first = features[0];
+	if (!first || !mapView.value) return;
+	const shown = features.some((f) =>
+		layersData.value.some(
+			(l) => !isLayerHidden(l) && l.features.some((x) => x.id === f.id),
+		),
+	);
+	if (!shown) revealLayer(first.layerId);
+	fitPoints(features.flatMap((f) => pointsOf(f)));
+}
+
+/** Moves the map to show these points, in the dimension being viewed. */
+export function fitPoints(points: readonly Pt[]) {
+	if (points.length === 0) return;
+	mapView.value?.fitBounds(boundsOf(points), { padding: 140 });
+}
+
+/** Goes to a feature once the layers it may be in have loaded (see `goToFeature`). */
+function goToFeatureWhenLoaded(target: number) {
+	const stop = effect(() => {
+		const layers = layersData.value;
+		if (layers.length === 0) return;
+		const f = layers.flatMap((l) => l.features).find((f) => f.id === target);
+		queueMicrotask(() => {
+			stop();
+			if (f) goToFeature(f);
+		});
+	});
+}
+
+/**
+ * Moves the map to an address of the map (a link in a wiki page or a popup) without a page load:
+ * the dimension, view, moment, layers, filter and feature it names, as opening it would. What it
+ * does not name stays as it is, and so does the wiki page beside the map, unless it names one.
+ */
+export function moveToMapUrl(href: string) {
+	const target = new URL(href, location.origin);
+	// Old links to `/` carry a Leaflet zoom level; the server converts it on a full load, and so here.
+	const search =
+		target.pathname === "/" ? upgradeLegacyQuery(target.search) : target.search;
+	const s = parseUrl(search);
+	const dim =
+		visibleDimensions.value.find((d) => d.slug === s.dim)?.slug ?? null;
+	if (dim !== null && dim !== dimSlug.value) selectDimension(dim);
+	const { centerX, centerZ, zoom } = s.view;
+	if (
+		dim !== null ||
+		centerX !== undefined ||
+		centerZ !== undefined ||
+		zoom !== undefined
+	) {
+		mapView.value?.setView(s.view);
+		setRev(s.rev);
+	}
+	if (dim !== null && s.layers !== null) sharedLayers.value = new Set(s.layers);
+	if (s.filter !== null) setSharedFilter(s.filter);
+	if (s.feature !== null) goToFeatureWhenLoaded(s.feature);
+	if (s.page) openWikiPage(s.page.slug, s.page.section);
+}
+
 /** Starts the app: loads the map, builds the canvas, and wires URL sync and head polling. */
 export async function boot(container: HTMLElement) {
 	const initial = parseUrl(location.search);
@@ -297,10 +361,12 @@ export async function boot(container: HTMLElement) {
 	});
 	initTools(mv);
 	mapView.value = mv;
+	if (initial.page) openWikiPage(initial.page.slug, initial.page.section);
 	effect(() =>
 		mv.setMotionScale(transitionFactor(settings.value.transitionSpeed)),
 	);
 	effect(() => mv.setPinClusterDistance(settings.value.pinClusterDistance));
+	effect(() => mv.setPageMarkers(settings.value.showPageMarkers));
 	effect(() => mv.setBlockHighlight(settings.value.highlightBlock));
 	effect(() => mv.setHoverLook(settings.value.hoverLook));
 	effect(() =>
@@ -391,18 +457,8 @@ export async function boot(container: HTMLElement) {
 	});
 
 	// A link to a feature goes to it once the layers it may be in have loaded.
-	if (initial.feature !== null && startDim === initial.dim) {
-		const target = initial.feature;
-		const stop = effect(() => {
-			const layers = layersData.value;
-			if (layers.length === 0) return;
-			const f = layers.flatMap((l) => l.features).find((f) => f.id === target);
-			queueMicrotask(() => {
-				stop();
-				if (f) goToFeature(f);
-			});
-		});
-	}
+	if (initial.feature !== null && startDim === initial.dim)
+		goToFeatureWhenLoaded(initial.feature);
 
 	// Draw the layers the user has switched on.
 	effect(() => {
@@ -422,6 +478,7 @@ export async function boot(container: HTMLElement) {
 			view: view.value,
 			rev: rev.value,
 			embed: embed.value,
+			page: pageOpen.value,
 		};
 		clearTimeout(urlTimer);
 		urlTimer = setTimeout(() => {
@@ -449,6 +506,7 @@ export async function boot(container: HTMLElement) {
 	});
 
 	followLayers();
+	keepPanelsApart();
 }
 
 /**

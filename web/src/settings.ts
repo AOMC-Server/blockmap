@@ -114,6 +114,8 @@ export type Settings = {
 	historyMineOnly: boolean;
 	/** How close map pins must be to merge into one numbered marker (px, at the moment a level switches in). */
 	pinClusterDistance: number;
+	/** Mark the features that link to a wiki page on the map. */
+	showPageMarkers: boolean;
 	/** How a hovered or selected line or area is drawn, relative to how it normally is. */
 	hoverLook: HoverLook;
 	/** Load the dimension's low resolution tiles around spawn in the background. */
@@ -146,6 +148,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	historyInView: false,
 	historyMineOnly: false,
 	pinClusterDistance: PIN_CLUSTER_DEFAULT,
+	showPageMarkers: true,
 	hoverLook: DEFAULT_HOVER_LOOK,
 	preloadSpawn: true,
 	shapeCache: "auto",
@@ -182,6 +185,7 @@ export function parseSettings(raw: string | null): Settings {
 		"historyInView",
 		"historyMineOnly",
 		"preloadSpawn",
+		"showPageMarkers",
 		"debugRender",
 		"tileOutlines",
 		"chunkOutlines",

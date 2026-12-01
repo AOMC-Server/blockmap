@@ -1,5 +1,10 @@
 import { MAX_FILTER_LENGTH } from "@blockmap/shared/featureFilter";
+import { MAX_SECTION } from "@blockmap/shared/pageLinks";
 import type { View } from "@blockmap/shared/view";
+import { MAX_TITLE, slugKey } from "@blockmap/shared/wiki";
+
+/** A wiki page shown beside the map: its title or slug, and optionally one of its sections. */
+export type UrlPage = { slug: string; section: string | null };
 
 export type UrlState = {
 	dim: string | null;
@@ -12,6 +17,8 @@ export type UrlState = {
 	feature: number | null;
 	/** The feature filter a shared link carries, or null. Never written back to the address bar. */
 	filter: string | null;
+	/** The wiki page open in the side panel (`page`, with `section`), or null. */
+	page: UrlPage | null;
 };
 
 const num = (value: string | null): number | undefined => {
@@ -36,6 +43,24 @@ function parseFilter(value: string | null): string | null {
 	return text === "" || text.length > MAX_FILTER_LENGTH ? null : text;
 }
 
+/**
+ * `page` is a title or slug (the wiki's own address form, with spaces or underscores); `section`
+ * is the anchor of a heading in it. A page the wiki reserves (`Special:`) is not one to show.
+ */
+function parsePage(
+	slug: string | null,
+	section: string | null,
+): UrlPage | null {
+	const title = slug?.trim() ?? "";
+	if (title === "" || title.length > MAX_TITLE) return null;
+	if (slugKey(title).startsWith("special:")) return null;
+	const anchor = section?.trim() ?? "";
+	return {
+		slug: title,
+		section: anchor === "" || anchor.length > MAX_SECTION ? null : anchor,
+	};
+}
+
 export function parseUrl(search: string): UrlState {
 	const q = new URLSearchParams(search);
 	const rev = num(q.get("rev"));
@@ -55,6 +80,7 @@ export function parseUrl(search: string): UrlState {
 				? feature
 				: null,
 		filter: parseFilter(q.get("filter")),
+		page: parsePage(q.get("page"), q.get("section")),
 	};
 }
 
@@ -63,6 +89,7 @@ export function formatUrl(state: {
 	view: View;
 	rev: number | null;
 	embed: boolean;
+	page?: UrlPage | null;
 }): string {
 	const q = new URLSearchParams();
 	q.set("dim", state.dim);
@@ -71,5 +98,9 @@ export function formatUrl(state: {
 	q.set("zoom", String(Math.round(state.view.zoom * 100) / 100));
 	if (state.rev !== null) q.set("rev", String(state.rev));
 	if (state.embed) q.set("embed", "1");
+	if (state.page) {
+		q.set("page", state.page.slug);
+		if (state.page.section) q.set("section", state.page.section);
+	}
 	return `?${q}`;
 }

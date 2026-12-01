@@ -36,6 +36,7 @@ import {
 	type Pt,
 	pointInPolygon,
 } from "./geometry";
+import { markerPoint } from "./pageMarkers";
 import { smoothShape } from "./smooth";
 import { viewportBlocks } from "./viewport";
 
@@ -48,6 +49,8 @@ type RenderFeature = {
 	color: Dye | null;
 	/** How a line or an area is drawn; null or missing: the defaults. */
 	style?: FeatureStyle | null;
+	/** The wiki page the feature links to: it gets a page marker. */
+	page?: { id: number } | null;
 	/** pin: [x, z]; line / polygon: [[x, z], ...]; a line can also be [[[x, z], ...], ...] */
 	geometry: unknown;
 };
@@ -70,6 +73,12 @@ export const BLOCK_CENTER = 0.5;
 /** A cluster grows a little with the number of pins in it. */
 const clusterRadius = (count: number) => 13 + Math.min(8, Math.log2(count) * 2);
 
+function sameIds(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
+	if (a.size !== b.size) return false;
+	for (const id of a) if (!b.has(id)) return false;
+	return true;
+}
+
 const ICON_W = 24;
 const ICON_H = 24;
 
@@ -85,6 +94,14 @@ export const MIN_CLUSTER_LEVEL = -2;
 const MAX_CLUSTER_LEVEL = 24;
 /** Side of a tile of the patterns that fill areas, in css pixels. */
 const PATTERN_SIZE = 8;
+/** A page marker: a small parchment disc with three lines of text, in css pixels. */
+const MARK_R = 5;
+const MARK_INK = "rgba(40, 28, 12, 0.9)";
+const MARK_PAPER = "#f3e9cf";
+/** The glow around a feature that the open wiki page links to. */
+const HIGHLIGHT_GLOW = "rgba(255, 232, 102, 0.65)";
+const HIGHLIGHT_FILL = "rgba(255, 232, 102, 0.35)";
+const HIGHLIGHT_RING = "rgb(255, 232, 102)";
 
 type Prepared = {
 	feature: RenderFeature;
@@ -95,6 +112,8 @@ type Prepared = {
 	runs: DashRun[];
 	/** Dashed or patterned: these keep their size on screen when zooming, so they are never cached. */
 	special: boolean;
+	/** Where a line's or area's page marker is drawn; null for pins (their marker is on the icon) and features without a page. */
+	mark: Pt | null;
 };
 type DrawnPin = { x: number; y: number; item: Prepared };
 type PinNode = ClusterNode<Prepared, Rgb>;
@@ -131,6 +150,10 @@ function prepare(feature: RenderFeature, layer: RenderLayer): Prepared {
 		points,
 		bounds: smooth ? smooth.bounds : boundsOf(points),
 		runs: feature.type === "pin" ? [] : dashRuns(feature.type, paths, smooth),
+		mark:
+			feature.page && feature.type !== "pin"
+				? markerPoint(feature.type, paths)
+				: null,
 	};
 }
 
@@ -182,6 +205,10 @@ export class FeatureLayer {
 	} | null = null;
 	hoveredId: number | null = null;
 	selectedId: number | null = null;
+	/** Whether features that link to a wiki page carry a page marker. */
+	private showMarkers = DEFAULT_SETTINGS.showPageMarkers;
+	/** The features the open wiki page links to, drawn with a glow. */
+	private highlighted: ReadonlySet<number> = new Set();
 
 	constructor(private onChange: () => void) {}
 
@@ -235,6 +262,25 @@ export class FeatureLayer {
 		if (enabled === this.cacheEnabled) return;
 		this.cacheEnabled = enabled;
 		this.shapeCache = null;
+		this.onChange();
+	}
+
+	/** Shows or hides the page markers. Drawing only: what can be clicked does not change. */
+	setPageMarkers(show: boolean) {
+		if (show === this.showMarkers) return;
+		this.showMarkers = show;
+		this.onChange();
+	}
+
+	/**
+	 * Gives the features with these ids a glow, for the wiki page that is open. The lines and areas
+	 * are cached, so their picture is made again; pins are drawn each frame.
+	 */
+	setHighlighted(ids: ReadonlySet<number> | null) {
+		const next = ids ?? new Set<number>();
+		if (sameIds(next, this.highlighted)) return;
+		this.highlighted = next;
+		this.touchShapes();
 		this.onChange();
 	}
 
@@ -362,6 +408,7 @@ export class FeatureLayer {
 		ctx.lineJoin = "round";
 		ctx.lineCap = "round";
 		this.drawShapesCached(ctx, view, size);
+		if (this.showMarkers) this.drawShapeMarkers(ctx, project, size);
 		// Clusters are fixed per integer level. Around each switch between two levels they are
 		// crossfaded, so that zooming (which is smooth) never makes pins pop.
 		const p = view.zoom - SWITCH_OFFSET;
@@ -572,6 +619,7 @@ export class FeatureLayer {
 	) {
 		// The shape being edited keeps its own width: pointing at it must not thicken it.
 		const isDraft = this.draft?.item === p;
+		const lit = !isDraft && this.highlighted.has(p.feature.id);
 		const emphasised =
 			!isDraft &&
 			!this.plain &&
@@ -607,10 +655,10 @@ export class FeatureLayer {
 			}
 		}
 		const width = (style.width * look.width) / 100;
-		if (isDraft) {
-			// The shape being edited: a solid glow around it, whatever its dash pattern.
+		if (isDraft || lit) {
+			// The shape being edited, or one the open wiki page links to: a solid glow around it, whatever its dash pattern.
 			ctx.globalAlpha = 1;
-			ctx.strokeStyle = "rgba(255, 232, 102, 0.65)";
+			ctx.strokeStyle = HIGHLIGHT_GLOW;
 			ctx.lineWidth = width + 10;
 			ctx.stroke();
 		}
@@ -769,6 +817,15 @@ export class FeatureLayer {
 			ctx.lineWidth = 2;
 			ctx.stroke();
 		}
+		if (this.highlighted.has(item.feature.id)) {
+			ctx.beginPath();
+			ctx.arc(x, y - ICON_H / 2, 16, 0, Math.PI * 2);
+			ctx.fillStyle = HIGHLIGHT_FILL;
+			ctx.fill();
+			ctx.strokeStyle = HIGHLIGHT_RING;
+			ctx.lineWidth = 2.5;
+			ctx.stroke();
+		}
 		const img = this.icon(this.colorOf(item));
 		if (img.complete && img.naturalWidth > 0) {
 			ctx.imageSmoothingEnabled = false;
@@ -779,7 +836,29 @@ export class FeatureLayer {
 			ctx.fillStyle = DYE_HEX[this.colorOf(item)];
 			ctx.fill();
 		}
+		if (this.showMarkers && item.feature.page)
+			drawPageMarker(ctx, x + ICON_W / 2 - 3, y - ICON_H + 5);
 		if (hittable) this.drawnPins.push({ x, y, item });
+	}
+
+	/** The page markers of lines and areas in view. A pin's is on its icon, see `drawPin`. */
+	private drawShapeMarkers(
+		ctx: CanvasRenderingContext2D,
+		project: (x: number, z: number) => { x: number; y: number },
+		size: Size,
+	) {
+		for (const p of this.shown) {
+			if (!p.mark) continue;
+			const s = project(p.mark[0], p.mark[1]);
+			if (
+				s.x < -MARK_R ||
+				s.y < -MARK_R ||
+				s.x > size.width + MARK_R ||
+				s.y > size.height + MARK_R
+			)
+				continue;
+			drawPageMarker(ctx, s.x, s.y);
+		}
 	}
 
 	private drawCluster(
@@ -887,6 +966,23 @@ export class FeatureLayer {
 		}
 		return inside ? hit(inside) : null;
 	}
+}
+
+/** A page marker centred on (x, y): a parchment disc with three lines of text. */
+function drawPageMarker(ctx: CanvasRenderingContext2D, x: number, y: number) {
+	ctx.beginPath();
+	ctx.arc(x, y, MARK_R, 0, Math.PI * 2);
+	ctx.fillStyle = MARK_PAPER;
+	ctx.fill();
+	ctx.moveTo(x - 2.5, y - 2);
+	ctx.lineTo(x + 2.5, y - 2);
+	ctx.moveTo(x - 2.5, y);
+	ctx.lineTo(x + 2.5, y);
+	ctx.moveTo(x - 2.5, y + 2);
+	ctx.lineTo(x + 1, y + 2);
+	ctx.strokeStyle = MARK_INK;
+	ctx.lineWidth = 1;
+	ctx.stroke();
 }
 
 /** One tile of a fill pattern, drawn at `scale` times its size so that it stays sharp on dense screens. */

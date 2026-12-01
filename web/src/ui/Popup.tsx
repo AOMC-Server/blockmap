@@ -1,10 +1,12 @@
 import { PopupText } from "@aomc-server/block-ui";
 import { curveOf, resolveStyle } from "@blockmap/shared/featureStyle";
+import type { PageLinkView } from "@blockmap/shared/pageLinks";
 import { copyText } from "../clipboard";
 import { mapView } from "../controller";
 import { featureStats, featureTitle, TYPE_LABEL } from "../featureInfo";
 import { passesFilter } from "../filter";
 import { deleteFeature } from "../layers";
+import { openWikiPage } from "../pageOpen";
 import { featureMapUrl, playerPageUrl } from "../players";
 import {
 	canEditMap,
@@ -19,10 +21,52 @@ import {
 import { dyeScope } from "../theme";
 import { measureFrom } from "../tools/measure";
 import { formatBlocks } from "../tools/measureMath";
+import type { MarkupContext } from "../wiki/context";
+import { createPageForFeature } from "../wiki/featurePage";
+import { targetHref } from "../wiki/links";
+import { MarkupInline } from "../wiki/Markup";
+import { followMapLink } from "../wiki/mapLinks";
+import { isModifiedClick } from "../wiki/navigation";
 import { featureHistoryFor } from "./FeatureHistory";
 import { Banner } from "./icons";
 import { PlayerHead, PlayerLink } from "./PlayerHead";
 import { copyWaypoint } from "./shareCommon";
+
+const PAGE_CONTEXT: MarkupContext = { onInternalLink: followMapLink };
+
+/**
+ * A linked feature's text: the summary of its page (or of the section it names), the page's title
+ * (a link that opens the page beside the map), and the Read button in the footer.
+ */
+function PagePreview(props: { page: PageLinkView }) {
+	const { page } = props;
+	return (
+		<div class="popup-page">
+			{page.summary.trim() !== "" && (
+				<p class="popup-page-summary">
+					<MarkupInline markdown={page.summary} context={PAGE_CONTEXT} />
+				</p>
+			)}
+			<p class="popup-page-title">
+				<a
+					href={targetHref({
+						kind: "wiki",
+						slug: page.slug,
+						section: page.section,
+					})}
+					onClick={(e) => {
+						if (e.defaultPrevented || isModifiedClick(e)) return;
+						e.preventDefault();
+						openWikiPage(page.slug, page.section, true);
+					}}
+				>
+					{page.title}
+					{page.section && <> § {page.section}</>}
+				</a>
+			</p>
+		</div>
+	);
+}
 
 /** DOM popup for the clicked feature, anchored to the map position and following pans and zooms. */
 export function Popup() {
@@ -49,6 +93,7 @@ export function Popup() {
 		: at.y - (feature.type === "pin" ? 34 : 12);
 	const dye = feature.color ?? layer.color;
 	const editable = !!home && home.canEdit && canEditMap.value;
+	const page = feature.page;
 	const spot = p.at;
 	const soleBuilderIsOwner =
 		!!feature.owner &&
@@ -142,9 +187,23 @@ export function Popup() {
 						)}
 					</p>
 				)}
-				{feature.popup && <PopupText text={feature.popup} />}
+				{page ? (
+					<PagePreview page={page} />
+				) : (
+					feature.popup && <PopupText text={feature.popup} />
+				)}
 				<div class="popup-footer">
 					<div class="popup-actions">
+						{page && (
+							<button
+								type="button"
+								class="btn small primary"
+								title="Open the page beside the map"
+								onClick={() => openWikiPage(page.slug, page.section, true)}
+							>
+								Read
+							</button>
+						)}
 						<button
 							type="button"
 							class="btn small"
@@ -187,6 +246,18 @@ export function Popup() {
 						)}
 					</div>
 					<div class="popup-actions">
+						{editable && !page && (
+							<button
+								type="button"
+								class="btn small"
+								title="Make a wiki page from this feature's text, and link the feature to it"
+								onClick={() =>
+									void createPageForFeature(feature.id, feature.name)
+								}
+							>
+								Create page
+							</button>
+						)}
 						{editable && (
 							<button
 								type="button"

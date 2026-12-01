@@ -255,6 +255,57 @@
 	text-decoration: none;
 }
 
+/* Directives that show map or page data: a table, a list of pages, a picture of the map. */
+.wiki-directive {
+	margin: 0 0 12px;
+}
+
+.wiki-directive-note {
+	margin: 0 0 8px;
+	font-size: 14px;
+	color: var(--muted);
+}
+
+/* What a directive shows when its data can't be had. */
+.wiki-directive-error {
+	margin: 0 0 12px;
+	padding: 6px 10px;
+	font-size: 13px;
+	color: var(--err);
+	background: var(--s1);
+	border: var(--bw) solid var(--err);
+	border-radius: var(--radius-sm);
+	overflow-wrap: anywhere;
+}
+
+.wiki-map-link {
+	display: block;
+	max-width: 100%;
+}
+
+.wiki-map-image {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+}
+
+/* A layer's colour, before its name. */
+.wiki-swatch {
+	display: inline-block;
+	width: 0.85em;
+	height: 0.85em;
+	margin-right: 0.35em;
+	vertical-align: -0.05em;
+	border: 1px solid var(--line);
+	border-radius: 2px;
+}
+
+.wiki-layer-link {
+	white-space: nowrap;
+}
+
 /* ---------------------------------------------------------------------------------------------
  * The wiki's pages: the title bar search, notices, the article, its properties box and contents,
  * the lists and tags of the special pages, the editor and the history.
@@ -366,10 +417,6 @@
 	overflow-wrap: anywhere;
 }
 
-.page-root .wiki-infobox dd p {
-	margin: 0;
-}
-
 @media (max-width: 640px) {
 	.wiki-infobox {
 		float: none;
@@ -419,12 +466,75 @@
 	border-top: 2px solid var(--s2);
 }
 
-.page-root .page-root .wiki-footer p {
+.page-root .wiki-footer p {
 	margin: 0 0 6px;
 }
 
 .wiki-licence {
 	font-size: 13px;
+}
+
+/* The "On the map" box: what on the map links to the page, grouped by the section it names. */
+.wiki-on-map {
+	clear: both;
+	margin: 0 0 16px;
+	padding: 10px 14px;
+	font-size: 14px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-left: 6px solid var(--accent);
+	border-radius: var(--radius);
+}
+
+.wiki-on-map-title {
+	margin: 0 0 6px;
+	font-weight: bold;
+}
+
+.wiki-on-map-picture {
+	margin: 0 0 10px;
+}
+
+.wiki-on-map .wiki-directive {
+	margin: 0;
+}
+
+.wiki-on-map-group + .wiki-on-map-group {
+	margin-top: 10px;
+}
+
+.wiki-on-map-heading {
+	margin: 0 0 4px;
+	font-weight: bold;
+}
+
+.wiki-on-map-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.wiki-on-map-item {
+	padding: 4px 0;
+	border-bottom: 1px solid var(--s2);
+}
+
+.wiki-on-map-item:last-child {
+	border-bottom: 0;
+}
+
+.wiki-on-map-type {
+	display: inline-block;
+	padding: 0 6px;
+	font-size: 12px;
+	background: var(--s2);
+	border-radius: var(--radius-sm);
+}
+
+.wiki-on-map-where,
+.wiki-on-map-meta {
+	margin-left: 10px;
+	color: var(--muted);
 }
 
 .wiki-body {
@@ -440,6 +550,12 @@
 /* Lists: pages, recent changes, missing pages, search results. */
 .wiki-list {
 	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* A list a directive shows in the body is laid out like the lists here, not like the body's lists. */
+.wiki-markup .wiki-list {
 	padding: 0;
 	list-style: none;
 }
@@ -461,10 +577,6 @@
 	margin-top: 2px;
 	font-size: 14px;
 	color: var(--muted);
-}
-
-.page-root .page-root .wiki-list-summary p {
-	display: inline;
 }
 
 .wiki-more {
@@ -579,7 +691,7 @@
 	border-left: 4px solid var(--err);
 }
 
-.page-root .page-root .wiki-missing-list p {
+.page-root .wiki-missing-list p {
 	margin: 0;
 }
 

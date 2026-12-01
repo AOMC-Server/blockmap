@@ -9,9 +9,11 @@ import {
 import { formatTime } from "@aomc-server/block-ui/format";
 import { useAsync } from "@aomc-server/block-ui/hooks";
 import type { Dye } from "@blockmap/shared/colors";
+import type { PageLinkInput, PageLinkView } from "@blockmap/shared/pageLinks";
 import type { Player } from "@blockmap/shared/players";
-import { useState } from "preact/hooks";
-import { api, attempt } from "../api";
+import { parseBody } from "@blockmap/shared/wiki";
+import { useMemo, useState } from "preact/hooks";
+import { api, attempt, showNotice } from "../api";
 import { copyText } from "../clipboard";
 import { TYPE_LABEL } from "../featureInfo";
 import {
@@ -21,9 +23,17 @@ import {
 	type PlayerFeatureRole,
 	playerPageUrl,
 } from "../players";
-import { currentMap, isModerator, readOnly } from "../state";
+import { canEditMap, currentMap, isModerator, readOnly, user } from "../state";
+import { createOrFindPage } from "../wiki/actions";
+import { Content } from "../wiki/Content";
+import { useWikiPage, wikiWritable } from "../wiki/data";
+import { Markup } from "../wiki/Markup";
+import { type PageSave, pageIssueOf, sectionTree } from "../wiki/pageLinks";
+import { pageHref } from "../wiki/route";
+import { usePageExistence } from "../wiki/usePageExistence";
 import { Banner } from "./icons";
 import { LoadFailed, Page, usePageLoad } from "./Page";
+import { PageLinkForm } from "./PagePicker";
 import { PlayerHead } from "./PlayerHead";
 
 /** The player of /players/<id or UUID>. */
@@ -178,6 +188,91 @@ function PlayerFeatures(props: {
 	);
 }
 
+/** Links a player to a wiki page, or removes the link with null. */
+async function setPlayerPage(
+	id: number,
+	page: PageLinkInput | null,
+): Promise<PageSave> {
+	const res = await attempt(() =>
+		api.api.players[":id"].$patch({
+			param: { id: String(id) },
+			json: { page },
+		}),
+	);
+	if (res.ok) return { saved: true };
+	const pageIssue = pageIssueOf(res.detail);
+	if (pageIssue === null) showNotice(res.error, "error");
+	return { saved: false, pageIssue };
+}
+
+/**
+ * The wiki page a player is linked to (W7.2): its title, then its text, or only the section the
+ * link names.
+ */
+function LinkedPage(props: { link: PageLinkView }) {
+	const { link } = props;
+	const state = useWikiPage(link.slug);
+	const page = state.data?.found ? state.data.page : null;
+	const parsed = useMemo(
+		() => (page ? parseBody(page.body) : null),
+		[page?.body],
+	);
+	const pageExists = usePageExistence(
+		parsed ? parsed.links.map((l) => l.slug) : [],
+	);
+	const section =
+		parsed && link.section ? sectionTree(parsed.tree, link.section) : null;
+	const sectionTitle = parsed?.sections.find(
+		(s) => s.anchor === link.section,
+	)?.title;
+	const editable = wikiWritable.value;
+
+	return (
+		<section class="page-section linked-page">
+			<h2 class="linked-page-title">
+				<a href={pageHref(link.slug)}>{link.title}</a>
+			</h2>
+			{section && (
+				<p class="muted hint">
+					Showing the section “{sectionTitle}”.{" "}
+					<a
+						href={`${pageHref(link.slug)}#${encodeURIComponent(link.section ?? "")}`}
+					>
+						Read the section in the wiki
+					</a>
+				</p>
+			)}
+			{state.error && !page && (
+				<ErrorBox message={state.error} onRetry={state.reload} />
+			)}
+			{!page && !state.error && state.data === null && <Loading />}
+			{state.data !== null && !state.data.found && (
+				<p class="muted">This page no longer exists.</p>
+			)}
+			{page &&
+				(page.body.trim() === "" ? (
+					<p class="muted">
+						This page has no text yet.
+						{editable && (
+							<>
+								{" "}
+								<a href={pageHref(page.slug, "edit")}>Write it</a>
+							</>
+						)}
+					</p>
+				) : section && parsed ? (
+					<Markup
+						tree={section}
+						context={{ pageExists, editorMode: false }}
+						class="wiki-body"
+					/>
+				) : (
+					<Content body={page.body} />
+				))}
+		</section>
+	);
+}
+
 /** /players/<id or UUID>: one player, and the features they own and built. */
 export function PlayerPage(props: { playerKey: string }) {
 	const { status, retry } = usePageLoad();
@@ -234,6 +329,7 @@ export function PlayerPage(props: { playerKey: string }) {
 		);
 	};
 
+	const editable = user.value !== null && canEditMap.value;
 	const names = new Map(
 		Object.entries(data?.players ?? {}).map(([id, p]) => [Number(id), p]),
 	);
@@ -303,6 +399,42 @@ export function PlayerPage(props: { playerKey: string }) {
 							{actionError && <p class="error-text">{actionError}</p>}
 						</div>
 					</div>
+
+					{player.page && <LinkedPage link={player.page} />}
+
+					{editable && (
+						<section class="page-section">
+							<h2>Wiki page</h2>
+							<PageLinkForm
+								key={`${player.page?.id ?? 0}:${player.page?.section ?? ""}`}
+								label={`Wiki page of ${player.name}`}
+								link={player.page}
+								save={(page) => setPlayerPage(player.id, page)}
+								onSaved={state.reload}
+								create={{
+									label: `Create page “${player.name}”`,
+									run: async () => {
+										const out = await createOrFindPage(player.name);
+										return out.ok
+											? {
+													ok: true,
+													page: {
+														slug: out.slug,
+														title: out.title,
+														section: null,
+													},
+												}
+											: out;
+									},
+								}}
+							/>
+							<p class="muted hint">
+								The linked page is shown above the features. Creating a page
+								makes an empty one with this player's name, or links the page
+								that already has that name.
+							</p>
+						</section>
+					)}
 
 					<section class="page-section">
 						<h2>Features</h2>

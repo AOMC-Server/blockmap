@@ -26,10 +26,14 @@ export type MarkupContext = {
 	) => boolean | undefined;
 	/** Editors see warnings, such as unknown directives. */
 	editorMode?: boolean;
-	/** Data for the directives that show map or page data (`map`, `features`, `pages`). */
+	/**
+	 * Data for the directives that show map or page data (`map`, `features`, `pages`). `signal` aborts
+	 * the request once nothing wants its answer any more. Without it, directives ask the server directly.
+	 */
 	loadDirective?: (
 		name: string,
 		attributes: Record<string, string>,
+		signal?: AbortSignal,
 	) => Promise<unknown>;
 	/** The address of this application, to tell its own links from others. Defaults to `location.origin`. */
 	origin?: string;

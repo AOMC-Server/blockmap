@@ -13,6 +13,16 @@ import {
 } from "./settings";
 
 describe("parseSettings", () => {
+	test("page markers are on by default, and can be turned off", () => {
+		expect(DEFAULT_SETTINGS.showPageMarkers).toBe(true);
+		expect(
+			parseSettings(JSON.stringify({ showPageMarkers: false })).showPageMarkers,
+		).toBe(false);
+		expect(
+			parseSettings(JSON.stringify({ showPageMarkers: "no" })).showPageMarkers,
+		).toBe(true);
+	});
+
 	test("nothing or garbage gives the defaults", () => {
 		expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
 		expect(parseSettings("not json")).toEqual(DEFAULT_SETTINGS);

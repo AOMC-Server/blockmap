@@ -1,6 +1,11 @@
 import type { DirectiveContext } from "./context";
+import { Features, MapPicture, Pages } from "./dataDirectives";
 import type { DirectiveNode } from "./mdast";
-import { type DirectiveDefinition, registerDirective } from "./registry";
+import {
+	type DirectiveDefinition,
+	directiveAttributes,
+	registerDirective,
+} from "./registry";
 import { directiveLabel } from "./render";
 
 export {
@@ -57,6 +62,36 @@ const spoiler: DirectiveDefinition = {
 	},
 };
 
+/** `::features{filter columns sort dimension}`: the features the filter matches, as a table. */
+const features: DirectiveDefinition = {
+	name: "features",
+	forms: ["leaf"],
+	render: (node, ctx) => (
+		<Features attributes={directiveAttributes(node)} context={ctx} />
+	),
+};
+
+/** `::pages{filter sort limit}`: the pages the filter matches, with their summaries. */
+const pages: DirectiveDefinition = {
+	name: "pages",
+	forms: ["leaf"],
+	render: (node, ctx) => (
+		<Pages attributes={directiveAttributes(node)} context={ctx} />
+	),
+};
+
+/** `::map{filter dimension}`: a picture of the features the filter matches, which opens the map there. */
+const map: DirectiveDefinition = {
+	name: "map",
+	forms: ["leaf"],
+	render: (node, ctx) => (
+		<MapPicture attributes={directiveAttributes(node)} context={ctx} />
+	),
+};
+
 registerDirective(callout("note"));
 registerDirective(callout("warning"));
 registerDirective(spoiler);
+registerDirective(features);
+registerDirective(pages);
+registerDirective(map);

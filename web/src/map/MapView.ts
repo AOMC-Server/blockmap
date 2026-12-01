@@ -290,6 +290,16 @@ export class MapView {
 		this.features.setHoverLook(look);
 	}
 
+	/** Shows or hides the markers of features that link to a wiki page. */
+	setPageMarkers(show: boolean) {
+		this.features.setPageMarkers(show);
+	}
+
+	/** Gives the features with these ids a glow (the ones the open wiki page links to); null clears it. */
+	setPageHighlight(ids: ReadonlySet<number> | null) {
+		this.features.setHighlighted(ids);
+	}
+
 	/** Outlines the block under the mouse when zoomed in far enough to see single blocks. */
 	setBlockHighlight(enabled: boolean) {
 		if (this.blockHighlight === enabled) return;

@@ -168,6 +168,11 @@ function Preferences() {
 				label="Highlight block under cursor"
 				hint="Outline the block under the mouse when zoomed in far enough to see individual blocks."
 			/>
+			<SettingToggle
+				field="showPageMarkers"
+				label="Show page markers"
+				hint="Mark the features that link to a wiki page with a small page icon."
+			/>
 			<label class="field flow">
 				<span class="label">
 					Pin clustering distance: {settings.value.pinClusterDistance}

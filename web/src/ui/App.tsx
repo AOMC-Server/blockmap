@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "preact/hooks";
 import { boot } from "../controller";
+import { pageOpen } from "../pageOpen";
 import {
 	activeTool,
 	editor,
@@ -9,6 +10,7 @@ import {
 	sidePanel,
 } from "../state";
 import { uploadOpen } from "../upload";
+import { PagePanel } from "../wiki/PagePanel";
 import { Banners } from "./Banners";
 import { ContextMenu } from "./ContextMenu";
 import { DeleteUploadDialog, deleteUploadFor } from "./DeleteUploadDialog";
@@ -37,6 +39,7 @@ function SidePanel() {
 				: `create-${target.layerId}-${target.at?.join(",") ?? ""}`;
 		return <FeatureEditor key={key} />;
 	}
+	if (pageOpen.value) return <PagePanel />;
 	switch (sidePanel.value) {
 		case "layers":
 			return <LayerPanel />;
@@ -59,7 +62,10 @@ export function App() {
 			});
 	}, []);
 
-	const panelOpen = editor.value !== null || sidePanel.value !== null;
+	const panelOpen =
+		editor.value !== null ||
+		sidePanel.value !== null ||
+		pageOpen.value !== null;
 	return (
 		<div
 			class={`app ${embed.value ? "embed" : ""} ${panelOpen ? "panel-open" : ""} ${activeTool.value === "measure" ? "measuring" : ""} ${interfaceHidden.value ? "ui-hidden" : ""}`}

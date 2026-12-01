@@ -38,6 +38,8 @@ export function viewQuery(v: ShareView, seq?: number): string {
 	if (v.layers !== undefined)
 		q.set("layers", [...new Set(v.layers)].sort((a, b) => a - b).join(","));
 	if (v.filter !== undefined) q.set("filter", v.filter);
+	if (v.page !== undefined) q.set("page", v.page);
+	if (v.section !== undefined) q.set("section", v.section);
 	return q.toString();
 }
 
@@ -71,7 +73,7 @@ export const linkRoutes = new Hono<AppEnv>().post(
 		tag: "Map",
 		summary: "Make a short link to a view",
 		description:
-			"Saves a view (dimension, position, zoom, optionally a revision, the layers shown and a feature filter) and answers a short `url` that opens it. A revision is kept as the upload it names, so the link keeps its moment when revision numbers shift. The same view always gets the same link. Anyone may make links, a limited number per minute.",
+			"Saves a view (dimension, position, zoom, optionally a revision, the layers shown, a feature filter and a wiki page beside the map, with a heading of it) and answers a short `url` that opens it. A revision is kept as the upload it names, so the link keeps its moment when revision numbers shift. The same view always gets the same link. Anyone may make links, a limited number per minute.",
 		ok: { 200: "The view already had a link", 201: "Link created" },
 		fails: [400, 429],
 	}),

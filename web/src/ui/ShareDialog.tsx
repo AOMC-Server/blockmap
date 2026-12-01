@@ -1,11 +1,13 @@
 import { Modal, Toggle } from "@aomc-server/block-ui";
 import type { ShareView } from "@blockmap/shared/schemas";
+import { titleOfSlug } from "@blockmap/shared/wiki";
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { api, attempt } from "../api";
 import { copyText } from "../clipboard";
 import { mapView } from "../controller";
 import { activeFilter } from "../filter";
+import { pageOpen } from "../pageOpen";
 import { currentMap, dimSlug, isLayerHidden, layersData, rev } from "../state";
 
 export const shareOpen = signal(false);
@@ -17,6 +19,7 @@ function currentView(includeLayers: boolean): ShareView | null {
 	if (!mv || !dim) return null;
 	const v = mv.getView();
 	const filter = activeFilter.value?.text;
+	const page = pageOpen.value;
 	return {
 		dim,
 		x: Math.round(v.centerX),
@@ -31,6 +34,8 @@ function currentView(includeLayers: boolean): ShareView | null {
 				}
 			: {}),
 		...(filter === undefined ? {} : { filter }),
+		...(page === null ? {} : { page: page.slug }),
+		...(page?.section ? { section: page.section } : {}),
 	};
 }
 
@@ -107,6 +112,15 @@ export function ShareDialog() {
 					<>
 						<dt>Filter</dt>
 						<dd>{includeFilter ? filter : "None"}</dd>
+					</>
+				)}
+				{view.page !== undefined && (
+					<>
+						<dt>Page</dt>
+						<dd>
+							{titleOfSlug(view.page)}
+							{view.section !== undefined && <> § {view.section}</>}
+						</dd>
 					</>
 				)}
 			</dl>

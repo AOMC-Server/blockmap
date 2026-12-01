@@ -12,6 +12,7 @@ describe("url state", () => {
 			layers: null,
 			feature: null,
 			filter: null,
+			page: null,
 		});
 	});
 
@@ -24,7 +25,55 @@ describe("url state", () => {
 			layers: null,
 			feature: null,
 			filter: null,
+			page: null,
 		});
+	});
+
+	test("parses the wiki page beside the map, and its section", () => {
+		expect(
+			parseUrl("?dim=overworld&page=Iron_farm&section=smelting").page,
+		).toEqual({ slug: "Iron_farm", section: "smelting" });
+		expect(parseUrl("?page=Iron+farm").page).toEqual({
+			slug: "Iron farm",
+			section: null,
+		});
+		expect(parseUrl("?page=Iron%20farm&section=%20%20").page).toEqual({
+			slug: "Iron farm",
+			section: null,
+		});
+	});
+
+	test("a section without a page is ignored, and so is a page that cannot exist", () => {
+		expect(parseUrl("?section=smelting").page).toBeNull();
+		expect(parseUrl("?page=").page).toBeNull();
+		expect(parseUrl("?page=%20%20").page).toBeNull();
+		expect(parseUrl("?page=Special:AllPages").page).toBeNull();
+		expect(parseUrl(`?page=${"a".repeat(201)}`).page).toBeNull();
+	});
+
+	test("the page is written back to the address bar, and round trips", () => {
+		const state = {
+			dim: "overworld",
+			view: { centerX: 10, centerZ: -4, zoom: 2 },
+			rev: null,
+			embed: false,
+		};
+		const plain = formatUrl(state);
+		expect(plain).not.toContain("page");
+		expect(formatUrl({ ...state, page: null })).toBe(plain);
+		const url = formatUrl({
+			...state,
+			page: { slug: "Iron farm", section: "Smelting & co" },
+		});
+		expect(parseUrl(url).page).toEqual({
+			slug: "Iron farm",
+			section: "Smelting & co",
+		});
+		expect(
+			parseUrl(
+				formatUrl({ ...state, page: { slug: "Iron_farm", section: null } }),
+			).page,
+		).toEqual({ slug: "Iron_farm", section: null });
 	});
 
 	test("parses the layers of a shared view", () => {

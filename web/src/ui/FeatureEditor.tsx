@@ -1,4 +1,4 @@
-import { Panel } from "@aomc-server/block-ui";
+import { Panel, Segmented } from "@aomc-server/block-ui";
 import type { Dye } from "@blockmap/shared/colors";
 import { curveOf, resolveStyle } from "@blockmap/shared/featureStyle";
 import {
@@ -16,6 +16,7 @@ import { pathsOf, TYPE_LABEL } from "../featureInfo";
 import { createFeature, deleteFeature, updateFeature } from "../layers";
 import { panelResize } from "../settings";
 import {
+	canEditMap,
 	draftLook,
 	editor,
 	isLayerFull,
@@ -38,14 +39,18 @@ import {
 	stopDraw,
 	undoPoint,
 } from "../tools/draw";
+import { type PageRef, pageInput, pageRefOf } from "../wiki/pageLinks";
 import { DyePicker } from "./DyePicker";
 import { Banner } from "./icons";
 import { LayersPicker } from "./LayersPicker";
+import { PagePicker } from "./PagePicker";
 import { BuildersPicker, OwnerPicker } from "./PlayerPicker";
 import { PointsList, ShapeStats } from "./PointsList";
 import { StyleControls } from "./StyleControls";
 
 const TYPES: FeatureType[] = ["pin", "line", "polygon"];
+/** What a feature shows when clicked: its own popup text, or a wiki page (never both, W5.1). */
+const CONTENT_MODES = ["text", "page"] as const;
 
 const closeEditor = () => {
 	stopDraw();
@@ -100,6 +105,11 @@ export function FeatureEditor() {
 	const [owner, setOwner] = useState<Player | null>(existing?.owner ?? null);
 	const [builders, setBuilders] = useState<Player[]>(existing?.builders ?? []);
 	const [alsoIn, setAlsoIn] = useState<number[]>(existing?.alsoIn ?? []);
+	const [linked, setLinked] = useState(existing?.page != null);
+	const [link, setLink] = useState<PageRef | null>(
+		pageRefOf(existing?.page ?? null, existing?.pageSection ?? null),
+	);
+	const [pageError, setPageError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	// The revision the edit is based on; moves forward only when a conflict is reported.
 	const [baseRevision, setBaseRevision] = useState<number | undefined>(
@@ -166,6 +176,8 @@ export function FeatureEditor() {
 		also: alsoIn.filter((id) => id !== homeId),
 	};
 	const moving = target.mode === "edit" && dest && dest.id !== layer.id;
+	/** A page is chosen to show, but not picked yet: nothing to save until it is. */
+	const pageMissing = linked && link === null;
 
 	const changeType = (next: FeatureType) => {
 		setType(next);
@@ -178,7 +190,7 @@ export function FeatureEditor() {
 		if (!d) return;
 		const input = {
 			name: name.trim(),
-			popup: text,
+			popup: linked ? "" : text,
 			color,
 			type,
 			style: type === "pin" ? null : cleanStyle(style),
@@ -186,12 +198,16 @@ export function FeatureEditor() {
 			owner: owner?.id ?? null,
 			builders: builders.map((b) => b.id),
 			alsoIn: alsoIn.filter((id) => id !== homeId),
+			page: linked ? pageInput(link) : null,
 		} as FeatureInput;
 		setSaving(true);
+		setPageError(null);
 		let saved = false;
 		try {
 			if (target.mode === "create") {
-				saved = (await createFeature(homeId, input)) !== null;
+				const out = await createFeature(homeId, input);
+				saved = out.saved;
+				if (!out.saved && out.pageIssue) setPageError(out.pageIssue);
 			} else {
 				const out = await updateFeature(
 					target.featureId,
@@ -201,6 +217,7 @@ export function FeatureEditor() {
 				saved = out.saved;
 				if (!out.saved && out.conflict)
 					setBaseRevision(out.conflict.revisionId);
+				if (!out.saved && out.pageIssue) setPageError(out.pageIssue);
 			}
 		} finally {
 			setSaving(false);
@@ -245,6 +262,22 @@ export function FeatureEditor() {
 		});
 	};
 
+	/** A page replaces the popup text, so switching to one asks first when there is text (it is cleared then). */
+	const chooseContent = (mode: (typeof CONTENT_MODES)[number]) => {
+		if ((mode === "page") === linked) return;
+		if (mode === "page" && text !== "") {
+			if (
+				!confirm(
+					"A feature shows either popup text or a wiki page. Linking a page clears the popup text (to keep the text, use “Create page” in the popup instead).\n\nClear the popup text?",
+				)
+			)
+				return;
+			setText("");
+		}
+		setPageError(null);
+		setLinked(mode === "page");
+	};
+
 	const remove = async () => {
 		if (target.mode !== "edit" || !confirm("Delete this feature?")) return;
 		if (await deleteFeature(target.featureId)) closeEditor();
@@ -269,7 +302,7 @@ export function FeatureEditor() {
 						<button
 							type="button"
 							class="btn"
-							disabled={!ready || saving}
+							disabled={!ready || saving || pageMissing}
 							title="Save this feature and start a new one in the same layer"
 							onClick={() => save(true)}
 						>
@@ -279,7 +312,7 @@ export function FeatureEditor() {
 					<button
 						type="button"
 						class="btn primary"
-						disabled={!ready || saving}
+						disabled={!ready || saving || pageMissing}
 						onClick={() => save()}
 					>
 						{saving ? "Saving…" : "Save"}
@@ -371,46 +404,85 @@ export function FeatureEditor() {
 			</label>
 
 			<div class="field flow">
-				<span class="label">
-					Popup{" "}
-					<small>
-						({text.length}/{MAX_POPUP})
-					</small>
-				</span>
-				<div class="format-bar">
-					<button
-						type="button"
-						class="btn small"
-						title="Bold (Ctrl+B)"
-						onClick={() => wrapSelection("**", "**", "bold text")}
-					>
-						<b>B</b>
-					</button>
-					<button
-						type="button"
-						class="btn small"
-						title="Insert link"
-						onClick={() => wrapSelection("[", "](https://)", "link text")}
-					>
-						Link
-					</button>
-				</div>
-				<textarea
-					ref={popupField}
-					rows={4}
-					value={text}
-					maxLength={MAX_POPUP}
-					aria-label="Popup text"
-					onInput={(e) => setText(e.currentTarget.value)}
-					onKeyDown={(e) => {
-						if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
-							e.preventDefault();
-							wrapSelection("**", "**", "bold text");
-						}
-					}}
-					placeholder="Supports **bold** and [links](https://example.com)"
+				<span class="label">Shown on click</span>
+				<Segmented
+					small
+					label="Shown on click"
+					options={CONTENT_MODES}
+					names={{ text: "Popup text", page: "Wiki page" }}
+					value={linked ? "page" : "text"}
+					onChange={chooseContent}
 				/>
 			</div>
+
+			{linked ? (
+				<div class="field flow">
+					<span class="label">Page</span>
+					<PagePicker
+						label="Wiki page of this feature"
+						value={link}
+						disabled={!canEditMap.value}
+						onChange={(next) => {
+							setLink(next);
+							setPageError(null);
+						}}
+					/>
+					<p class="hint">
+						Clicking the feature shows the page's summary and a link to the
+						page. A feature shows popup text or a page, not both.
+					</p>
+				</div>
+			) : (
+				<div class="field flow">
+					<span class="label">
+						Popup{" "}
+						<small>
+							({text.length}/{MAX_POPUP})
+						</small>
+					</span>
+					<div class="format-bar">
+						<button
+							type="button"
+							class="btn small"
+							title="Bold (Ctrl+B)"
+							onClick={() => wrapSelection("**", "**", "bold text")}
+						>
+							<b>B</b>
+						</button>
+						<button
+							type="button"
+							class="btn small"
+							title="Insert link"
+							onClick={() => wrapSelection("[", "](https://)", "link text")}
+						>
+							Link
+						</button>
+					</div>
+					<textarea
+						ref={popupField}
+						rows={4}
+						value={text}
+						maxLength={MAX_POPUP}
+						aria-label="Popup text"
+						onInput={(e) => setText(e.currentTarget.value)}
+						onKeyDown={(e) => {
+							if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+								e.preventDefault();
+								wrapSelection("**", "**", "bold text");
+							}
+						}}
+						placeholder="Supports **bold** and [links](https://example.com)"
+					/>
+					{link && (
+						<p class="hint">Saving removes the link to “{link.title}”.</p>
+					)}
+				</div>
+			)}
+			{pageError && (
+				<p class="error-text" role="alert">
+					{pageError}
+				</p>
+			)}
 
 			<div class="field flow">
 				<span class="label">Owner</span>

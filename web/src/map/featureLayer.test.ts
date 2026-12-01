@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { View } from "@blockmap/shared/view";
 import { FeatureLayer, type RenderLayer } from "./featureLayer";
 import { distToPolyline, type Pt } from "./geometry";
@@ -385,5 +385,152 @@ describe("FeatureLayer styles", () => {
 		);
 		expect(name(l.hitTest(v, size, 500.5, 350.5))).toBe("line1");
 		expect(name(l.hitTest(v, size, 500.5, 350.5 + 80))).toBeNull();
+	});
+});
+
+/** A canvas that records what is drawn: the arcs made, and the stroke colours set. */
+function recordingContext() {
+	const calls: string[] = [];
+	const strokes: string[] = [];
+	const ctx = new Proxy(
+		{},
+		{
+			get: (_t, prop) =>
+				prop === "getTransform" ? undefined : () => calls.push(String(prop)),
+			set: (_t, prop, value) => {
+				if (prop === "strokeStyle") strokes.push(String(value));
+				return true;
+			},
+		},
+	) as unknown as CanvasRenderingContext2D;
+	return {
+		ctx,
+		arcs: () => calls.filter((c) => c === "arc").length,
+		strokes,
+	};
+}
+
+describe("FeatureLayer page markers and highlight", () => {
+	const shapes: RenderLayer["features"] = [
+		{
+			id: 1,
+			layerId: 1,
+			type: "line",
+			name: "Road",
+			popup: "",
+			color: null,
+			geometry: [
+				[-300, 100],
+				[-200, 180],
+				[-100, 150],
+				[100, 300],
+			],
+		},
+		{
+			id: 2,
+			layerId: 1,
+			type: "polygon",
+			name: "Town",
+			popup: "",
+			color: "purple",
+			geometry: [
+				[150, 100],
+				[300, 120],
+				[320, 230],
+				[180, 260],
+			],
+		},
+		{
+			id: 3,
+			layerId: 1,
+			type: "pin",
+			name: "Well",
+			popup: "",
+			color: null,
+			geometry: [-50, 50],
+		},
+	];
+	const withLinks = (linked: number[]): RenderLayer => ({
+		id: 1,
+		color: "red",
+		features: shapes.map((f) =>
+			linked.includes(f.id) ? { ...f, page: { id: 9 } } : f,
+		),
+	});
+
+	// Pins are drawn with an icon, which needs the browser's image element.
+	let savedImage: typeof Image | undefined;
+	beforeAll(() => {
+		savedImage = globalThis.Image;
+		globalThis.Image = class {
+			complete = false;
+			naturalWidth = 0;
+			onload = null;
+			src = "";
+		} as unknown as typeof Image;
+	});
+	afterAll(() => {
+		globalThis.Image = savedImage as typeof Image;
+	});
+
+	test("a page marker is drawn for each linked line and area in view, and none when hidden", () => {
+		// Only a line and an area: a pin's fallback dot is an arc too.
+		const shapesOnly = (linked: number[]): RenderLayer => ({
+			...withLinks(linked),
+			features: shapes
+				.slice(0, 2)
+				.map((f) => (linked.includes(f.id) ? { ...f, page: { id: 9 } } : f)),
+		});
+		const l = new FeatureLayer(() => {});
+		l.setFeatures([shapesOnly([1, 2])]);
+		const v: View = { centerX: 0, centerZ: 250, zoom: 0 };
+		const on = recordingContext();
+		l.draw(on.ctx, v, size);
+		const off = new FeatureLayer(() => {});
+		off.setFeatures([shapesOnly([1, 2])]);
+		off.setPageMarkers(false);
+		const hidden = recordingContext();
+		off.draw(hidden.ctx, v, size);
+		expect(on.arcs()).toBe(2);
+		expect(hidden.arcs()).toBe(0);
+	});
+
+	test("markers and the page's glow change how things look, not what can be clicked", () => {
+		const plain = new FeatureLayer(() => {});
+		plain.setFeatures([withLinks([])]);
+		const marked = new FeatureLayer(() => {});
+		marked.setFeatures([withLinks([1, 2, 3])]);
+		const glowing = new FeatureLayer(() => {});
+		glowing.setFeatures([withLinks([1, 2, 3])]);
+		glowing.setHighlighted(new Set([1, 2, 3]));
+		const v: View = { centerX: 0, centerZ: 250, zoom: 0 };
+		plain.draw(recordingContext().ctx, v, size);
+		marked.draw(recordingContext().ctx, v, size);
+		glowing.draw(recordingContext().ctx, v, size);
+		for (let sx = 0; sx < size.width; sx += 23) {
+			for (let sy = 0; sy < size.height; sy += 19) {
+				const expected = name(plain.hitTest(v, size, sx, sy));
+				expect(name(marked.hitTest(v, size, sx, sy))).toBe(expected);
+				expect(name(glowing.hitTest(v, size, sx, sy))).toBe(expected);
+			}
+		}
+	});
+
+	test("the features the open page links to get the glow, and lose it when it closes", () => {
+		const l = new FeatureLayer(() => {});
+		l.setFeatures([withLinks([1])]);
+		const v: View = { centerX: 0, centerZ: 250, zoom: 0 };
+		const glow = "rgba(255, 232, 102, 0.65)";
+		const before = recordingContext();
+		l.draw(before.ctx, v, size);
+		expect(before.strokes).not.toContain(glow);
+		l.setHighlighted(new Set([1]));
+		const during = recordingContext();
+		l.draw(during.ctx, v, size);
+		expect(during.strokes).toContain(glow);
+		l.setHighlighted(null);
+		const after = recordingContext();
+		l.draw(after.ctx, v, size);
+		expect(after.strokes).not.toContain(glow);
 	});
 });

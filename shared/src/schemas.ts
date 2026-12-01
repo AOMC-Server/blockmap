@@ -1,5 +1,7 @@
 import * as z from "zod/mini";
+import { MAX_SECTION } from "./pageLinks";
 import { MIN_ZOOM } from "./view";
+import { MAX_TITLE } from "./wiki/limits";
 
 export const roleSchema = z.enum(["viewer", "editor", "moderator", "owner"]);
 export type Role = z.infer<typeof roleSchema>;
@@ -275,6 +277,28 @@ export const shareViewSchema = z.object({
 				z.describe(
 					"Feature filter text, as typed in the map's Filter panel; omitted: no filter",
 				),
+			),
+	),
+	page: z.optional(
+		z
+			.string()
+			.check(
+				z.trim(),
+				z.minLength(1),
+				z.maxLength(MAX_TITLE),
+				z.describe(
+					"Title or slug of the wiki page shown beside the map; omitted: no page",
+				),
+			),
+	),
+	section: z.optional(
+		z
+			.string()
+			.check(
+				z.trim(),
+				z.minLength(1),
+				z.maxLength(MAX_SECTION),
+				z.describe("Heading of that page to show; omitted: the whole page"),
 			),
 	),
 });

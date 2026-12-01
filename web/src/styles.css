@@ -1024,6 +1024,22 @@ img.banner,
 	width: var(--panel-w);
 }
 
+/* The wiki page beside the map: its actions under the title, then its text (see PagePanel). */
+.page-panel-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px 12px 10px;
+	border-bottom: var(--bw) solid var(--line);
+}
+
+.page-map-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 12px;
+}
+
 /* Layers */
 .new-layer {
 	margin-top: 8px;
@@ -1722,6 +1738,25 @@ img.banner,
 
 .popup-actions .btn:active {
 	padding-inline: 6px;
+}
+
+/* A linked feature's popup: its page's summary, then the page's title, which opens it. */
+.popup-page {
+	padding: 10px 12px 0;
+}
+
+.popup-page-summary {
+	margin: 0 0 6px;
+	max-height: min(30vh, 220px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	overflow-wrap: anywhere;
+}
+
+.popup-page-title {
+	margin: 0;
+	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
 /* Right-click menu of the map */
@@ -3842,4 +3877,110 @@ a.player-name:hover .player-label {
 	padding: 6px 12px 0;
 	font-size: 13px;
 	color: var(--muted);
+}
+
+/* Wiki page links: the page picker, page search results, a layer's and a player's linked page. */
+.page-picker,
+.page-link-form,
+.page-picked {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.page-search {
+	position: relative;
+}
+
+.page-options {
+	margin-top: 2px;
+	background: var(--s1);
+	border: var(--bw) solid var(--line);
+	border-radius: var(--radius-sm);
+}
+
+.page-option {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 4px 8px;
+	min-height: 30px;
+	cursor: pointer;
+	min-width: 0;
+}
+
+.page-option.active {
+	background: var(--s2);
+}
+
+.page-option-title {
+	min-width: 0;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.page-option-summary {
+	min-width: 0;
+	font-size: 13px;
+	color: var(--muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.page-option-note {
+	padding: 4px 8px;
+	font-size: 13px;
+}
+
+.page-picked-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.page-picked-title {
+	min-width: 0;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.page-section-pick {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.page-section-pick select {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.page-results {
+	margin: 8px 0;
+}
+
+.page-results ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.page-result {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	width: 100%;
+	min-width: 0;
+	padding: 4px 8px;
+	text-align: left;
+}
+
+.linked-page-title {
+	margin-bottom: 4px;
 }

@@ -65,7 +65,7 @@ export function ArticleRoute(props: { slug: string; home?: boolean }) {
 				<DeletedNotice page={page} />
 			) : (
 				<>
-					<Content body={page.body} pageId={page.id} />
+					<Content body={page.body} slug={page.slug} />
 					<Backlinks slug={page.slug} />
 					<Footer page={page} />
 				</>

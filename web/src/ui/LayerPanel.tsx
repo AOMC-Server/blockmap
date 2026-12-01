@@ -7,6 +7,7 @@ import {
 	type FeatureStyle,
 	MAX_NAME,
 } from "@blockmap/shared/features";
+import { plainText } from "@blockmap/shared/wiki";
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { showNotice } from "../api";
@@ -23,9 +24,11 @@ import {
 	removeFeatureFromLayer,
 	reorderFeatures,
 	reorderLayers,
+	setLayerPage,
 	updateLayer,
 } from "../layers";
 import { boundsOf } from "../map/geometry";
+import { openWikiPage } from "../pageOpen";
 import { panelResize } from "../settings";
 import {
 	canEditMap,
@@ -45,14 +48,22 @@ import {
 	toggleLayer,
 	user,
 } from "../state";
+import { usePageSearch } from "../wiki/pageSearch";
 import { DyePicker } from "./DyePicker";
 import { Banner } from "./icons";
 import { layerSharingFor } from "./LayerSharing";
+import { PageLinkForm } from "./PagePicker";
 import { PlayerHead } from "./PlayerHead";
 import { StyleControls } from "./StyleControls";
 
 /** Layers that are expanded in the list; kept when the panel is closed and reopened. */
 const openLayers = signal<Set<number>>(new Set());
+
+/** Most pages the search lists. */
+const PAGE_RESULTS = 8;
+
+/** Opens a wiki page. Until the map can show pages in its side panel, the page opens in the wiki. */
+const openPage = (slug: string) => openWikiPage(slug, null, true);
 
 function toggleOpen(id: number) {
 	const next = new Set(openLayers.value);
@@ -243,6 +254,19 @@ function LayerSettings(props: {
 				<section>
 					<h4 class="section-title">Details</h4>
 					<LayerForm initial={l} onDone={onBack} showCancel={false} />
+				</section>
+			)}
+
+			{editable && (
+				<section>
+					<h4 class="section-title">Wiki page</h4>
+					<p class="hint">The wiki page about this layer.</p>
+					<PageLinkForm
+						key={`${l.page?.id ?? 0}:${l.page?.section ?? ""}`}
+						label={`Wiki page of ${l.name}`}
+						link={l.page}
+						save={(page) => setLayerPage(l.id, page)}
+					/>
 				</section>
 			)}
 
@@ -599,6 +623,7 @@ export function LayerPanel() {
 	const maxLayers = currentMap.value?.limits.maxLayersPerUser;
 	const layersFull = layerLimitReached.value;
 	const featureCount = matches.reduce((sum, m) => sum + m.features.length, 0);
+	const pages = usePageSearch(filtering ? query : "", PAGE_RESULTS);
 
 	// The row's hover highlight must not outlive the list.
 	useEffect(() => () => hoverFeature(null), []);
@@ -679,6 +704,40 @@ export function LayerPanel() {
 						</p>
 					)}
 				</div>
+			)}
+			{filtering && (
+				<section class="page-results" aria-label="Pages">
+					<h4 class="section-title">Pages</h4>
+					{pages.items && pages.items.length > 0 && (
+						<ul>
+							{pages.items.map((p) => (
+								<li key={p.id}>
+									<button
+										type="button"
+										class="plain page-result"
+										onClick={() => openPage(p.slug)}
+									>
+										<span class="page-option-title">{p.title}</span>
+										{p.summary !== "" && (
+											<span class="page-option-summary">
+												{plainText(p.summary)}
+											</span>
+										)}
+									</button>
+								</li>
+							))}
+						</ul>
+					)}
+					{pages.error && <p class="error-text">{pages.error}</p>}
+					{pages.pending && (pages.items?.length ?? 0) === 0 && (
+						<p class="muted hint">Searching pages…</p>
+					)}
+					{!pages.pending &&
+						!pages.error &&
+						(pages.items?.length ?? 0) === 0 && (
+							<p class="muted hint">No pages match.</p>
+						)}
+				</section>
 			)}
 			<ul class="layers">
 				{matches.map((m, i) => (

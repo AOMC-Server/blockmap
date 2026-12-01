@@ -7,6 +7,7 @@ import {
 import { Fragment } from "preact";
 import { useMemo } from "preact/hooks";
 import type { MarkupContext } from "./context";
+import { useDirectiveLoader } from "./dataDirectives";
 import { WikiLink } from "./Frame";
 import { WikiLinkedBox } from "./LinkedBox";
 import { libraryImageSrc } from "./links";
@@ -100,7 +101,10 @@ function Infobox(props: {
 }
 
 /** The sections of a page, linked. Shown from three headings on. */
-function Toc(props: { sections: Section[] }) {
+function Toc(props: {
+	sections: Section[];
+	onInternalLink?: MarkupContext["onInternalLink"];
+}) {
 	return (
 		<nav class="wiki-toc" aria-label="Contents">
 			<p class="wiki-toc-title">Contents</p>
@@ -112,6 +116,12 @@ function Toc(props: { sections: Section[] }) {
 							onClick={(e) => {
 								if (isModifiedClick(e)) return;
 								e.preventDefault();
+								const handled = props.onInternalLink?.(
+									{ kind: "wiki", slug: "", section: s.anchor },
+									e,
+									{ missing: false },
+								);
+								if (handled) return;
 								const { pathname, search } = wikiLocation.value;
 								const hash = `#${encodeURIComponent(s.anchor)}`;
 								goto(`${pathname}${search}${hash}`);
@@ -133,23 +143,30 @@ function Toc(props: { sections: Section[] }) {
  */
 export function Content(props: {
 	body: string;
-	/** The page's id, for its "On the map" box; left out for an old revision. */
-	pageId?: number;
+	/** The page's slug, for its "On the map" box; left out for an old revision or the editor's preview. */
+	slug?: string;
 	editor?: boolean;
+	/** Takes over clicks on links (see MarkupContext.onInternalLink); the wiki itself follows them. */
+	onInternalLink?: MarkupContext["onInternalLink"];
 }) {
-	const { body, pageId, editor = false } = props;
+	const { body, slug, editor = false, onInternalLink } = props;
 	const parsed = useMemo(() => parseBody(body), [body]);
 	const slugs = useMemo(() => linkSlugs(parsed), [parsed]);
 	const pageExists = usePageExistence(slugs);
+	const loadDirective = useDirectiveLoader();
 	const context = useMemo<MarkupContext>(
-		() => ({ pageExists, editorMode: editor }),
-		[pageExists, editor],
+		() => ({ pageExists, editorMode: editor, onInternalLink, loadDirective }),
+		[pageExists, editor, onInternalLink, loadDirective],
 	);
 	return (
 		<>
 			<Infobox properties={parsed.properties} context={context} />
-			{pageId !== undefined && <WikiLinkedBox pageId={pageId} />}
-			{parsed.sections.length >= 3 && <Toc sections={parsed.sections} />}
+			{slug !== undefined && (
+				<WikiLinkedBox slug={slug} sections={parsed.sections} />
+			)}
+			{parsed.sections.length >= 3 && (
+				<Toc sections={parsed.sections} onInternalLink={onInternalLink} />
+			)}
 			<Markup tree={parsed.tree} context={context} class="wiki-body" />
 		</>
 	);
