@@ -9,6 +9,7 @@ import { loadMap } from "../permissions";
 import { resolvePreviewTarget, viewQuerySchema } from "../previewTarget";
 import { siteName } from "../siteName";
 import type { AppEnv } from "../types";
+import { type WikiAddress, wikiShareMeta } from "../wikiShare";
 
 const notFound = (c: Context<AppEnv>) => c.json({ error: "not found" }, 404);
 
@@ -68,6 +69,16 @@ export function staticRoutes(distDir: string) {
 		};
 	}
 
+	/** Share tags for a wiki address, or the plain title when it has no live page. */
+	async function wikiPage(c: Context<AppEnv>, address: WikiAddress) {
+		const html = await readIndex();
+		const meta = wikiShareMeta(c.var.db, c.var.env, address);
+		c.header("Cache-Control", "no-cache");
+		return c.html(
+			meta ? injectMeta(html, meta) : injectTitle(html, siteName(c.var.db)),
+		);
+	}
+
 	// serveStatic resolves its root against the working directory.
 	const root = relative(process.cwd(), distDir) || ".";
 	return app
@@ -83,6 +94,9 @@ export function staticRoutes(distDir: string) {
 				meta ? injectMeta(html, meta) : injectTitle(html, siteName(c.var.db)),
 			);
 		})
+		.get("/wiki", (c) => wikiPage(c, { home: true }))
+		.get("/wiki/", (c) => wikiPage(c, { home: true }))
+		.get("/wiki/:slug", (c) => wikiPage(c, { slug: c.req.param("slug") }))
 		.use(
 			"*",
 			serveStatic({

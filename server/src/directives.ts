@@ -450,6 +450,31 @@ export function frameOf(
 }
 
 /**
+ * The view query that frames some points in a dimension, as the preview and the map read it, with
+ * the feature filter when there is one, and the padded bounds it frames.
+ */
+export function framedView(
+	dimension: string,
+	points: Point[],
+	filter: string,
+	maxZoom: number,
+) {
+	const frame = frameOf(
+		points,
+		{ width: PREVIEW_W, height: PREVIEW_H },
+		maxZoom,
+	);
+	const view = new URLSearchParams({
+		dim: dimension,
+		x: String(frame.x),
+		z: String(frame.z),
+		zoom: String(frame.zoom),
+	});
+	if (filter !== "") view.set("filter", filter);
+	return { bounds: frame.bounds, view };
+}
+
+/**
  * The `map` directive: the features that match `filter` in `dimension` (default: the map's
  * default dimension, as the preview uses). It answers the padded bounds, the ids of the features
  * (at most MAX_DIRECTIVE_ROWS, by id), a picture of them (the preview framed on the bounds, with
@@ -488,24 +513,17 @@ export function mapDirective(
 			ok: true,
 			data: { ...base, bounds: null, imageUrl: null, mapUrl: null },
 		};
-	const frame = frameOf(
+	const { bounds, view } = framedView(
+		dimension.slug,
 		points,
-		{ width: PREVIEW_W, height: PREVIEW_H },
+		(attrs.filter ?? "").trim(),
 		maxZoom,
 	);
-	const view = new URLSearchParams({
-		dim: dimension.slug,
-		x: String(frame.x),
-		z: String(frame.z),
-		zoom: String(frame.zoom),
-	});
-	const filter = (attrs.filter ?? "").trim();
-	if (filter !== "") view.set("filter", filter);
 	return {
 		ok: true,
 		data: {
 			...base,
-			bounds: frame.bounds,
+			bounds,
 			imageUrl: `/api/preview.png?${view}`,
 			mapUrl: `${VIEWER_PATH}?${view}`,
 		},
