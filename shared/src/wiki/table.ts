@@ -79,15 +79,16 @@ export function parseTableBody(source: string): TableModel {
 	const rows: TableCell[][] = [];
 	let row: TableCell[] = [];
 	let cell: TableCell | null = null;
-	const endRow = () => {
-		if (row.length > 0) rows.push(row);
+	// A row made only of cells spanned from above is empty, and still a row.
+	const endRow = (final: boolean) => {
+		if (row.length > 0 || (!final && rows.length > 0)) rows.push(row);
 		row = [];
 		cell = null;
 	};
 	for (const line of source.split("\n")) {
 		const t = line.replace(/\r$/, "");
 		if (/^\s*\|-+\s*$/.test(t)) {
-			endRow();
+			endRow(false);
 			continue;
 		}
 		const m = /^\s*([|!])(.*)$/.exec(t);
@@ -103,7 +104,7 @@ export function parseTableBody(source: string): TableModel {
 		}
 		if (cell) (cell as TableCell).body += `\n${t}`;
 	}
-	endRow();
+	endRow(true);
 	for (const r of rows) for (const c of r) c.body = c.body.trim();
 	return { rows };
 }
@@ -131,4 +132,53 @@ export function writeTableBody(model: TableModel): string {
 				.join("\n"),
 		)
 		.join("\n|-\n");
+}
+
+export type TableBlock = {
+	caption: string;
+	widths: string;
+	model: TableModel;
+};
+
+/** A whole `:::table` block as source, its fence one colon longer than any block inside it. */
+export function writeTable(table: TableBlock): string {
+	const body = writeTableBody(table.model);
+	let longest = 2;
+	for (const m of body.matchAll(/^\s*(:{3,})/gm))
+		longest = Math.max(longest, (m[1] ?? "").length);
+	const fence = ":".repeat(longest + 1);
+	const caption = table.caption.trim().replace(/[[\]\n]/g, " ");
+	const widths = table.widths.trim().replace(/["\n]/g, "");
+	return `${fence}table${caption ? `[${caption}]` : ""}${widths ? `{widths="${widths}"}` : ""}\n${body}\n${fence}`;
+}
+
+/** The `:::table` block that contains `pos` in `text`, with the range it covers. */
+export function findTable(
+	text: string,
+	pos: number,
+): { from: number; to: number; table: TableBlock } | null {
+	const open = /^(:{3,})table(?:\[([^\]\n]*)\])?(?:\{([^}\n]*)\})?[ \t]*$/gm;
+	for (const m of text.matchAll(open)) {
+		const from = m.index ?? 0;
+		if (from > pos) break;
+		const colons = (m[1] ?? "").length;
+		const bodyStart = from + m[0].length + 1;
+		const close = new RegExp(`^:{${colons},}[ \\t]*$`, "m").exec(
+			text.slice(bodyStart),
+		);
+		const bodyEnd = close ? bodyStart + close.index : text.length;
+		const to = close ? bodyEnd + close[0].length : text.length;
+		if (pos > to) continue;
+		const widths = /widths="([^"]*)"/.exec(m[3] ?? "")?.[1] ?? "";
+		return {
+			from,
+			to,
+			table: {
+				caption: m[2] ?? "",
+				widths,
+				model: parseTableBody(text.slice(bodyStart, bodyEnd)),
+			},
+		};
+	}
+	return null;
 }

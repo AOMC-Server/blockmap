@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseBody } from "./markup";
-import { parseTableBody, writeTableBody } from "./table";
+import { findTable, parseTableBody, writeTable, writeTableBody } from "./table";
 
 const SRC = `! colspan=2 bg=yellow | Title
 |-
@@ -56,5 +56,24 @@ describe(":::table in a page", () => {
 			"containerDirective",
 		);
 		expect(directiveCount).toBe(2);
+	});
+});
+
+describe("writeTable and findTable", () => {
+	const block = {
+		caption: "Farms",
+		widths: "40%,60%",
+		model: parseTableBody("! A\n! B\n|-\n|\n:::note\nhi\n:::\n| x"),
+	};
+
+	test("the fence is longer than any block inside, and the block is found again", () => {
+		const src = writeTable(block);
+		expect(src.startsWith('::::table[Farms]{widths="40%,60%"}')).toBe(true);
+		const text = `Intro\n\n${src}\n\nAfter`;
+		const found = findTable(text, text.indexOf("hi"));
+		expect(found?.table).toEqual(block);
+		expect(text.slice(found?.from, found?.to)).toBe(src);
+		expect(findTable(text, 2)).toBeNull();
+		expect(findTable(text, text.length)).toBeNull();
 	});
 });

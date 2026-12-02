@@ -2,6 +2,7 @@ import { ErrorBox, Field, Loading, Segmented } from "@aomc-server/block-ui";
 import { formatTime } from "@aomc-server/block-ui/format";
 import { useDebounced } from "@aomc-server/block-ui/hooks";
 import {
+	findTable,
 	isPlayerTitle,
 	PLAYER_PREFIX,
 	parseBody,
@@ -47,6 +48,7 @@ import { type DirectiveDefinition, directiveDefinitions } from "./registry";
 import { pageHref } from "./route";
 import { goto } from "./router";
 import { applyToSource, selectionOf } from "./source";
+import { TableBuilder } from "./TableBuilder";
 import {
 	atCaret,
 	bold,
@@ -62,7 +64,6 @@ import {
 	prefixLines,
 	type Sel,
 	selectedText,
-	table,
 	wikiLink,
 } from "./toolbar";
 import { usePageExistence } from "./usePageExistence";
@@ -90,6 +91,7 @@ const VIEW_NAMES: Record<View, string> = {
 type Dialog =
 	| { kind: "wikiLink"; selected: string }
 	| { kind: "image" }
+	| { kind: "table"; found: ReturnType<typeof findTable> }
 	| { kind: "block"; name: BuildableName };
 
 const BUILDABLE: readonly string[] = ["features", "pages", "map", "count"];
@@ -359,8 +361,14 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 				return run((s) => prefixLines(s, "- "));
 			case "quote":
 				return run((s) => prefixLines(s, "> "));
-			case "table":
-				return run(table);
+			case "table": {
+				const el = area.current;
+				setDialog({
+					kind: "table",
+					found: el ? findTable(el.value, el.selectionStart) : null,
+				});
+				return;
+			}
 			case "wikiLink": {
 				const el = area.current;
 				setDialog({
@@ -924,6 +932,27 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 					onInsert={(url, alt, look) =>
 						inserted((s) => image(s, url, alt, look))
 					}
+					onClose={() => setDialog(null)}
+				/>
+			)}
+			{dialog?.kind === "table" && (
+				<TableBuilder
+					table={dialog.found?.table ?? null}
+					onSave={(source) => {
+						const found = dialog.found;
+						inserted((s) =>
+							found
+								? {
+										text:
+											s.text.slice(0, found.from) +
+											source +
+											s.text.slice(found.to),
+										start: found.from,
+										end: found.from + source.length,
+									}
+								: insertBlock(atCaret(s), source),
+						);
+					}}
 					onClose={() => setDialog(null)}
 				/>
 			)}

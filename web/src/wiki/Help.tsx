@@ -219,7 +219,8 @@ function Formatting() {
 			<h3>Tables</h3>
 			<p>
 				A table has a header row, then one row per line. The{" "}
-				<strong>Table</strong> button in the editor writes one.
+				<strong>Table</strong> button in the editor opens a grid editor for a
+				table block (below), and with the caret inside one, edits it.
 			</p>
 			<Source>{TABLE_EXAMPLE}</Source>
 			<Sample source={TABLE_EXAMPLE} />
