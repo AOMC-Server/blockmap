@@ -1,7 +1,9 @@
 import { Field, Modal, Segmented } from "@aomc-server/block-ui";
 import { DYE_HEX, DYES } from "@blockmap/shared/colors";
-import { type TableBlock, writeTable } from "@blockmap/shared/wiki";
-import { useMemo, useState } from "preact/hooks";
+import { parseBody, type TableBlock, writeTable } from "@blockmap/shared/wiki";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Markup } from "./Markup";
+import { cellColours } from "./render";
 import {
 	addColumn,
 	addRow,
@@ -30,8 +32,34 @@ const ALIGN_NAMES = {
 	center: "Centre",
 	right: "Right",
 };
+const VIEWS = ["edit", "preview"] as const;
+const VIEW_NAMES = { edit: "Edit", preview: "Preview" };
 
-/** A grid editor for a `table` block: merge, split, colour and add or remove rows and columns. */
+/** The cells to draw: each merged cell once, at its top left slot, with its size. */
+function placed(grid: Grid) {
+	const seen = new Set<unknown>();
+	const out: { r: number; c: number; rows: number; cols: number }[] = [];
+	grid.forEach((row, r) => {
+		row.forEach((cell, c) => {
+			if (seen.has(cell)) return;
+			seen.add(cell);
+			out.push({
+				r,
+				c,
+				cols: row.filter((x) => x === cell).length,
+				rows: grid.filter((g) => g.includes(cell)).length,
+			});
+		});
+	});
+	return out;
+}
+
+const lines = (text: string) => text.split("\n").length;
+
+/**
+ * A grid editor for a `table` block. Select cells by dragging across them, shift-clicking, or
+ * clicking a row's or column's handle; the tools act on the selection.
+ */
 export function TableBuilder(props: {
 	/** The table being edited, or null for a new one. */
 	table: TableBlock | null;
@@ -45,52 +73,75 @@ export function TableBuilder(props: {
 	const [widths, setWidths] = useState(props.table?.widths ?? "");
 	const [anchor, setAnchor] = useState<At>([0, 0]);
 	const [focus, setFocus] = useState<At>([0, 0]);
+	const [dragging, setDragging] = useState(false);
+	const [view, setView] = useState<(typeof VIEWS)[number]>("edit");
 
+	useEffect(() => {
+		if (!dragging) return;
+		const stop = () => setDragging(false);
+		window.addEventListener("pointerup", stop);
+		return () => window.removeEventListener("pointerup", stop);
+	}, [dragging]);
+
+	const rows = grid.length;
+	const cols = grid[0]?.length ?? 1;
 	const rect: Rect = useMemo(
 		() => closeRect(grid, rectOf(anchor, focus)),
 		[grid, anchor, focus],
 	);
 	const first = grid[rect.r1]?.[rect.c1];
-	const single = rect.r1 === rect.r2 && rect.c1 === rect.c2;
-	const mergedHere = first !== undefined && isMerged(grid, rect.r1, rect.c1);
-	const canMerge =
-		!single && grid.slice(rect.r1, rect.r2 + 1).flat().length > 1;
+	const selected = new Set(
+		grid
+			.slice(rect.r1, rect.r2 + 1)
+			.flatMap((row) => row.slice(rect.c1, rect.c2 + 1)),
+	);
+	const canMerge = selected.size > 1;
+	const canSplit = selected.size === 1 && isMerged(grid, rect.r1, rect.c1);
+	const allHeader = [...selected].every((c) => c.header);
+	const height = rect.r2 - rect.r1 + 1;
+	const width = rect.c2 - rect.c1 + 1;
 
+	const select = (a: At, b: At = a) => {
+		setAnchor(a);
+		setFocus(b);
+	};
 	const edit = (next: Grid, sel?: At) => {
 		setGrid(next);
-		if (sel) {
-			setAnchor(sel);
-			setFocus(sel);
-		}
+		if (sel) select(sel);
 	};
 	const clamp = (g: Grid, [r, c]: At): At => [
 		Math.min(r, g.length - 1),
 		Math.min(c, (g[0]?.length ?? 1) - 1),
 	];
+	const deleteRows = () => {
+		let g = grid;
+		for (let r = rect.r2; r >= rect.r1; r--) g = removeRow(g, r);
+		edit(g, clamp(g, [rect.r1, rect.c1]));
+	};
+	const deleteColumns = () => {
+		let g = grid;
+		for (let c = rect.c2; c >= rect.c1; c--) g = removeColumn(g, c);
+		edit(g, clamp(g, [rect.r1, rect.c1]));
+	};
 
+	const columnWidths = widths
+		.split(",")
+		.map((w) => w.trim())
+		.filter((w) => /^\d{1,3}(?:\.\d+)?%$/.test(w));
 	const source = writeTable({ caption, widths, model: toModel(grid) });
-	const cells: { r: number; c: number; rows: number; cols: number }[] = [];
-	const seen = new Set<unknown>();
-	grid.forEach((row, r) => {
-		row.forEach((cell, c) => {
-			if (seen.has(cell)) return;
-			seen.add(cell);
-			cells.push({
-				r,
-				c,
-				cols: row.filter((x) => x === cell).length,
-				rows: grid.filter((g) => g.includes(cell)).length,
-			});
-		});
-	});
-	const allHeader = grid
-		.slice(rect.r1, rect.r2 + 1)
-		.flatMap((row) => row.slice(rect.c1, rect.c2 + 1))
-		.every((c) => c.header);
+	const preview = useMemo(
+		() => (view === "preview" ? parseBody(source).tree : null),
+		[view, source],
+	);
+
+	const handle = (e: MouseEvent, a: At, b: At) => {
+		if (e.shiftKey) setFocus(b);
+		else select(a, b);
+	};
 
 	return (
 		<Modal
-			title="Table"
+			title={props.table ? "Edit table" : "New table"}
 			wide
 			onClose={props.onClose}
 			footer={
@@ -109,183 +160,265 @@ export function TableBuilder(props: {
 			}
 		>
 			<div class="table-builder">
-				<div class="table-tools">
-					<button
-						type="button"
-						class="btn small"
-						disabled={!canMerge}
-						onClick={() => edit(merge(grid, rect), [rect.r1, rect.c1])}
-					>
-						Merge cells
-					</button>
-					<button
-						type="button"
-						class="btn small"
-						disabled={!mergedHere || !single}
-						onClick={() => edit(split(grid, rect.r1, rect.c1))}
-					>
-						Split cell
-					</button>
-					<button
-						type="button"
-						class="btn small"
-						onClick={() => edit(addRow(grid, rect.r1), [rect.r1, rect.c1])}
-					>
-						Row above
-					</button>
-					<button
-						type="button"
-						class="btn small"
-						onClick={() =>
-							edit(addRow(grid, rect.r2 + 1), [rect.r2 + 1, rect.c1])
-						}
-					>
-						Row below
-					</button>
-					<button
-						type="button"
-						class="btn small"
-						onClick={() => edit(addColumn(grid, rect.c1), [rect.r1, rect.c1])}
-					>
-						Column left
-					</button>
-					<button
-						type="button"
-						class="btn small"
-						onClick={() =>
-							edit(addColumn(grid, rect.c2 + 1), [rect.r1, rect.c2 + 1])
-						}
-					>
-						Column right
-					</button>
-					<button
-						type="button"
-						class="btn small"
-						disabled={grid.length - (rect.r2 - rect.r1 + 1) < 1}
-						onClick={() => {
-							let g = grid;
-							for (let r = rect.r2; r >= rect.r1; r--) g = removeRow(g, r);
-							edit(g, clamp(g, [rect.r1, rect.c1]));
-						}}
-					>
-						Delete row
-					</button>
-					<button
-						type="button"
-						class="btn small"
-						disabled={(grid[0]?.length ?? 0) - (rect.c2 - rect.c1 + 1) < 1}
-						onClick={() => {
-							let g = grid;
-							for (let c = rect.c2; c >= rect.c1; c--) g = removeColumn(g, c);
-							edit(g, clamp(g, [rect.r1, rect.c1]));
-						}}
-					>
-						Delete column
-					</button>
-				</div>
-
-				<div class="table-tools">
-					<label class="table-check">
-						<input
-							type="checkbox"
-							checked={allHeader}
-							onChange={() =>
-								edit(setCells(grid, rect, { header: !allHeader }))
-							}
-						/>{" "}
-						Header
-					</label>
+				<div class="table-bar">
 					<Segmented
-						label="Alignment"
-						options={ALIGNS}
-						names={ALIGN_NAMES}
+						label="View"
+						options={VIEWS}
+						names={VIEW_NAMES}
 						small
-						value={first?.align ?? ""}
-						onChange={(a) => edit(setCells(grid, rect, { align: a || null }))}
+						value={view}
+						onChange={setView}
 					/>
-					<fieldset class="table-swatches" aria-label="Background">
-						<button
-							type="button"
-							class={first?.bg ? "table-swatch" : "table-swatch on"}
-							title="No colour"
-							aria-label="No colour"
-							onClick={() => edit(setCells(grid, rect, { bg: null }))}
-						/>
-						{DYES.map((dye) => (
-							<button
-								type="button"
-								class={first?.bg === dye ? "table-swatch on" : "table-swatch"}
-								style={{ background: DYE_HEX[dye] }}
-								title={dye.replace("_", " ")}
-								aria-label={dye.replace("_", " ")}
-								onClick={() => edit(setCells(grid, rect, { bg: dye }))}
-							/>
-						))}
-					</fieldset>
+					<span class="muted table-status">
+						{view === "edit" &&
+							(selected.size > 1
+								? `${height} ${height === 1 ? "row" : "rows"} × ${width} ${width === 1 ? "column" : "columns"} selected`
+								: `Row ${rect.r1 + 1}, column ${rect.c1 + 1}`)}
+					</span>
 				</div>
 
-				<div class="table-scroll">
-					<table class="table-grid">
-						<tbody>
-							{grid.map((row, r) => (
-								<tr>
-									{cells
-										.filter((x) => x.r === r)
-										.map(({ c, rows, cols }) => {
-											const cell = row[c];
-											if (!cell) return null;
-											const inside =
-												r + rows - 1 >= rect.r1 &&
-												r <= rect.r2 &&
-												c + cols - 1 >= rect.c1 &&
-												c <= rect.c2;
-											return (
-												<td
-													colSpan={cols}
-													rowSpan={rows}
-													class={inside ? "selected" : undefined}
-													style={
-														cell.bg
-															? {
-																	background:
-																		DYE_HEX[cell.bg as keyof typeof DYE_HEX] ??
-																		cell.bg,
-																}
-															: undefined
+				{view === "edit" ? (
+					<>
+						<div class="table-tools">
+							<fieldset class="table-group">
+								<legend>Cells</legend>
+								<button
+									type="button"
+									class="btn small"
+									disabled={!canMerge}
+									title="Make the selected cells one cell"
+									onClick={() => edit(merge(grid, rect), [rect.r1, rect.c1])}
+								>
+									Merge
+								</button>
+								<button
+									type="button"
+									class="btn small"
+									disabled={!canSplit}
+									title="Split a merged cell back into single cells"
+									onClick={() => edit(split(grid, rect.r1, rect.c1))}
+								>
+									Split
+								</button>
+							</fieldset>
+							<fieldset class="table-group">
+								<legend>Rows</legend>
+								<button
+									type="button"
+									class="btn small"
+									onClick={() =>
+										edit(addRow(grid, rect.r1), [rect.r1, rect.c1])
+									}
+								>
+									+ Above
+								</button>
+								<button
+									type="button"
+									class="btn small"
+									onClick={() =>
+										edit(addRow(grid, rect.r2 + 1), [rect.r2 + 1, rect.c1])
+									}
+								>
+									+ Below
+								</button>
+								<button
+									type="button"
+									class="btn small"
+									disabled={height >= rows}
+									onClick={deleteRows}
+								>
+									Delete{height > 1 ? ` ${height}` : ""}
+								</button>
+							</fieldset>
+							<fieldset class="table-group">
+								<legend>Columns</legend>
+								<button
+									type="button"
+									class="btn small"
+									onClick={() =>
+										edit(addColumn(grid, rect.c1), [rect.r1, rect.c1])
+									}
+								>
+									+ Left
+								</button>
+								<button
+									type="button"
+									class="btn small"
+									onClick={() =>
+										edit(addColumn(grid, rect.c2 + 1), [rect.r1, rect.c2 + 1])
+									}
+								>
+									+ Right
+								</button>
+								<button
+									type="button"
+									class="btn small"
+									disabled={width >= cols}
+									onClick={deleteColumns}
+								>
+									Delete{width > 1 ? ` ${width}` : ""}
+								</button>
+							</fieldset>
+							<fieldset class="table-group">
+								<legend>Look</legend>
+								<button
+									type="button"
+									class={allHeader ? "btn small on" : "btn small"}
+									aria-pressed={allHeader}
+									title="Header cells are bold, and header rows at the top are the table's head"
+									onClick={() =>
+										edit(setCells(grid, rect, { header: !allHeader }))
+									}
+								>
+									Header
+								</button>
+								<Segmented
+									label="Alignment"
+									options={ALIGNS}
+									names={ALIGN_NAMES}
+									small
+									value={first?.align ?? ""}
+									onChange={(a) =>
+										edit(setCells(grid, rect, { align: a || null }))
+									}
+								/>
+							</fieldset>
+							<fieldset class="table-group table-swatches">
+								<legend>Colour</legend>
+								<button
+									type="button"
+									class={
+										first?.bg ? "table-swatch none" : "table-swatch none on"
+									}
+									title="No colour"
+									aria-label="No colour"
+									onClick={() => edit(setCells(grid, rect, { bg: null }))}
+								/>
+								{DYES.map((dye) => (
+									<button
+										type="button"
+										class={
+											first?.bg === dye ? "table-swatch on" : "table-swatch"
+										}
+										style={{ background: DYE_HEX[dye] }}
+										title={dye.replace("_", " ")}
+										aria-label={dye.replace("_", " ")}
+										onClick={() => edit(setCells(grid, rect, { bg: dye }))}
+									/>
+								))}
+							</fieldset>
+						</div>
+
+						<div class="table-scroll">
+							<table class={dragging ? "table-grid dragging" : "table-grid"}>
+								{columnWidths.length > 0 && (
+									<colgroup>
+										<col />
+										{columnWidths.map((w) => (
+											<col style={{ width: w }} />
+										))}
+									</colgroup>
+								)}
+								<thead>
+									<tr>
+										<th class="table-corner" />
+										{Array.from({ length: cols }, (_, c) => (
+											<th>
+												<button
+													type="button"
+													class={
+														c >= rect.c1 && c <= rect.c2
+															? "table-handle on"
+															: "table-handle"
 													}
+													title="Select the column (shift-click: several)"
+													aria-label={`Select column ${c + 1}`}
+													onClick={(e) => handle(e, [0, c], [rows - 1, c])}
 												>
-													<textarea
-														rows={2}
-														class={cell.header ? "table-head" : undefined}
-														value={cell.body}
-														aria-label={`Row ${r + 1}, column ${c + 1}`}
-														onMouseDown={(e) => {
-															if (!e.shiftKey) return;
-															e.preventDefault();
-															setFocus([r, c]);
-														}}
-														onFocus={() => {
-															setAnchor([r, c]);
-															setFocus([r, c]);
-														}}
-														onInput={(e) =>
-															setGrid(
-																setBody(grid, r, c, e.currentTarget.value),
-															)
-														}
-													/>
-												</td>
-											);
-										})}
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-				<p class="muted">
-					Click a cell, then shift-click another to select a block of cells. A
-					cell takes Markdown.
-				</p>
+													{c + 1}
+												</button>
+											</th>
+										))}
+									</tr>
+								</thead>
+								<tbody>
+									{grid.map((row, r) => (
+										<tr>
+											<th>
+												<button
+													type="button"
+													class={
+														r >= rect.r1 && r <= rect.r2
+															? "table-handle on"
+															: "table-handle"
+													}
+													title="Select the row (shift-click: several)"
+													aria-label={`Select row ${r + 1}`}
+													onClick={(e) => handle(e, [r, 0], [r, cols - 1])}
+												>
+													{r + 1}
+												</button>
+											</th>
+											{placed(grid)
+												.filter((x) => x.r === r)
+												.map(({ c, rows: down, cols: across }) => {
+													const cell = row[c];
+													if (!cell) return null;
+													const classes = [
+														cell.header ? "head" : "",
+														selected.has(cell) ? "selected" : "",
+													].join(" ");
+													return (
+														<td
+															colSpan={across}
+															rowSpan={down}
+															class={classes.trim() || undefined}
+															style={cellColours(cell.bg)}
+															onPointerEnter={() => {
+																if (dragging) setFocus([r, c]);
+															}}
+														>
+															<textarea
+																rows={Math.max(1, lines(cell.body))}
+																value={cell.body}
+																placeholder={cell.header ? "Heading" : ""}
+																style={{ textAlign: cell.align ?? undefined }}
+																aria-label={`Row ${r + 1}, column ${c + 1}`}
+																onPointerDown={(e) => {
+																	if (e.button !== 0) return;
+																	if (e.shiftKey) {
+																		e.preventDefault();
+																		setFocus([r, c]);
+																		return;
+																	}
+																	select([r, c]);
+																	setDragging(true);
+																}}
+																onFocus={() => {
+																	if (!selected.has(cell)) select([r, c]);
+																}}
+																onInput={(e) =>
+																	setGrid(
+																		setBody(grid, r, c, e.currentTarget.value),
+																	)
+																}
+															/>
+														</td>
+													);
+												})}
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+						<p class="muted table-hint">
+							Drag across cells, or click a row or column number, to select
+							several. Cells take Markdown: lists, links and pictures.
+						</p>
+					</>
+				) : (
+					preview && <Markup tree={preview} class="table-preview" />
+				)}
 
 				<div class="table-options">
 					<Field label="Caption">
@@ -299,6 +432,7 @@ export function TableBuilder(props: {
 						<input
 							type="text"
 							value={widths}
+							placeholder="Automatic"
 							onInput={(e) => setWidths(e.currentTarget.value)}
 						/>
 					</Field>

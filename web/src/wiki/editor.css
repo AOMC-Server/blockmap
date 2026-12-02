@@ -931,7 +931,8 @@
 }
 
 .page-root .block-builder .segmented-set,
-.modal .block-builder .segmented-set {
+.modal .block-builder .segmented-set,
+.modal .table-builder .segmented-set {
 	margin: 0;
 }
 
@@ -1049,51 +1050,45 @@
 	gap: 10px;
 }
 
+.table-builder .table-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
 .table-builder .table-tools {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px 16px;
+}
+
+.table-builder .table-group {
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	border: 0;
 }
 
-.table-builder .table-scroll {
-	overflow: auto;
-	max-height: 50vh;
-}
-
-.table-builder .table-grid {
-	border-collapse: collapse;
+.table-builder .table-group > legend {
+	float: left;
 	width: 100%;
+	margin-bottom: 3px;
+	font-size: 12px;
+	color: var(--muted);
 }
 
-.table-builder .table-grid td {
-	padding: 2px;
-	border: 1px solid var(--s3);
-	min-width: 110px;
-}
-
-.table-builder .table-grid td.selected {
+.table-builder .btn.on {
 	outline: 2px solid var(--chrome);
 	outline-offset: -2px;
 }
 
-.table-builder .table-grid textarea {
-	width: 100%;
-	min-height: 2.6em;
-	resize: vertical;
-	box-sizing: border-box;
-}
-
-.table-builder .table-grid textarea.table-head {
-	font-weight: bold;
-}
-
 .table-builder .table-swatches {
-	margin: 0;
-	padding: 0;
-	border: 0;
-	display: inline-flex;
-	flex-wrap: wrap;
+	max-width: 230px;
 	gap: 3px;
 }
 
@@ -1106,13 +1101,118 @@
 	cursor: pointer;
 }
 
+.table-builder .table-swatch.none {
+	background: linear-gradient(
+		to top right,
+		transparent 45%,
+		var(--warn) 45% 55%,
+		transparent 55%
+	);
+}
+
 .table-builder .table-swatch.on {
 	outline: 2px solid var(--chrome);
 	outline-offset: 1px;
+}
+
+.table-builder .table-scroll {
+	overflow: auto;
+	max-height: 55vh;
+}
+
+.table-builder .table-grid {
+	border-collapse: collapse;
+	width: 100%;
+}
+
+.table-builder .table-grid.dragging {
+	user-select: none;
+}
+
+.table-builder .table-grid th {
+	padding: 0;
+	font-weight: normal;
+}
+
+.table-builder .table-corner {
+	width: 28px;
+}
+
+.table-builder .table-handle {
+	width: 100%;
+	min-width: 26px;
+	height: 100%;
+	min-height: 22px;
+	padding: 0 4px;
+	border: 0;
+	background: transparent;
+	color: var(--muted);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.table-builder .table-handle:hover,
+.table-builder .table-handle.on {
+	background: var(--s2);
+	color: var(--text);
+}
+
+.table-builder .table-grid td {
+	padding: 0;
+	border: 1px solid var(--s3);
+	min-width: 110px;
+	vertical-align: top;
+}
+
+.table-builder .table-grid td.head {
+	background: var(--s2);
+}
+
+.table-builder .table-grid td.selected {
+	box-shadow: inset 0 0 0 2px var(--chrome);
+}
+
+.table-builder .table-grid textarea {
+	display: block;
+	width: 100%;
+	min-height: 2.2em;
+	padding: 6px 8px;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	resize: none;
+	field-sizing: content;
+	box-sizing: border-box;
+}
+
+.table-builder .table-grid textarea:focus {
+	outline: none;
+}
+
+.table-builder .table-grid td.head textarea {
+	font-weight: bold;
+}
+
+.table-builder .table-hint {
+	margin: 0;
+	font-size: 13px;
+}
+
+.table-builder .table-preview {
+	min-height: 120px;
 }
 
 .table-builder .table-options {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
 	gap: 10px;
+}
+
+.modal .table-builder .table-bar .segmented-set {
+	flex: none;
+}
+
+.table-builder .table-status {
+	text-align: right;
 }

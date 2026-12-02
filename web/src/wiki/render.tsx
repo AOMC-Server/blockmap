@@ -356,7 +356,8 @@ function renderList(node: NodeOf<"list">, state: RenderState) {
 	);
 }
 
-function cellColours(bg: string | null) {
+/** A table cell's background (a dye or #rrggbb) with a text colour that reads on it. */
+export function cellColours(bg: string | null) {
 	if (!bg) return undefined;
 	const hex = (DYE_HEX as Record<string, string | undefined>)[bg] ?? bg;
 	const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) =>
