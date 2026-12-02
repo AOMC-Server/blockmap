@@ -393,20 +393,35 @@ function renderWikiTable(node: NodeOf<"wikiTable">, state: RenderState) {
 			})}
 		</tr>
 	);
+	const offset = node.position?.start.offset;
+	const onEdit = state.ctx.onEditTable;
 	return (
-		<div class="wiki-table-wrap">
-			<table class="wiki-rich-table">
-				{node.caption && <caption>{node.caption}</caption>}
-				{node.widths && (
-					<colgroup>
-						{node.widths.map((w) => (
-							<col style={{ width: w }} />
-						))}
-					</colgroup>
-				)}
-				{split > 0 && <thead>{node.children.slice(0, split).map(row)}</thead>}
-				<tbody>{node.children.slice(split).map(row)}</tbody>
-			</table>
+		<div class="wiki-table-block">
+			{onEdit && offset !== undefined && (
+				<div class="wiki-table-tools">
+					<button
+						type="button"
+						class="btn small"
+						onClick={() => onEdit(offset)}
+					>
+						Edit table
+					</button>
+				</div>
+			)}
+			<div class="wiki-table-wrap">
+				<table class="wiki-rich-table">
+					{node.caption && <caption>{node.caption}</caption>}
+					{node.widths && (
+						<colgroup>
+							{node.widths.map((w) => (
+								<col style={{ width: w }} />
+							))}
+						</colgroup>
+					)}
+					{split > 0 && <thead>{node.children.slice(0, split).map(row)}</thead>}
+					<tbody>{node.children.slice(split).map(row)}</tbody>
+				</table>
+			</div>
 		</div>
 	);
 }

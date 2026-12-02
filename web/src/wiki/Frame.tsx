@@ -36,6 +36,8 @@ export function WikiFrame(props: {
 	title: string;
 	article?: ArticleFrame;
 	wide?: boolean;
+	/** With `wide`: no limit to the width (the editor's "Wider"). */
+	full?: boolean;
 	children: ComponentChildren;
 }) {
 	const name = currentMap.value?.map.name;
@@ -49,7 +51,15 @@ export function WikiFrame(props: {
 	const article = props.article;
 	return (
 		<Page title="Wiki" wide back={MAP_BACK} actions={<HeaderActions />}>
-			<div class={props.wide ? "wiki-layout wide" : "wiki-layout"}>
+			<div
+				class={
+					props.wide
+						? props.full
+							? "wiki-layout wide full"
+							: "wiki-layout wide"
+						: "wiki-layout"
+				}
+			>
 				<div class="wiki-sidebar">
 					<WikiSidebar article={article} />
 				</div>

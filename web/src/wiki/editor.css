@@ -225,7 +225,7 @@
 
 .editor-bar {
 	position: sticky;
-	top: -24px;
+	top: var(--page-head-h, 62px);
 	z-index: 4;
 	display: flex;
 	flex-wrap: wrap;

@@ -13,6 +13,7 @@ import {
 } from "@blockmap/shared/wiki";
 import type { WikiConflict, WikiPage } from "@blockmap/shared/wikiApi";
 import {
+	useCallback,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -40,6 +41,7 @@ import { useWikiPage, wikiWritable } from "./data";
 import { clearDraft, type Draft, loadDraft, saveDraft } from "./draft";
 import { ImageDialog, WikiLinkDialog } from "./EditorDialogs";
 import { EditorToolbar, type ToolAction } from "./EditorToolbar";
+import { editorFullWidth, setEditorFullWidth } from "./editorLayout";
 import { WikiFrame, WikiLink } from "./Frame";
 import { readFrontMatter } from "./frontMatter";
 import { altFromName, imageFiles, nameOf, uploadImage } from "./images";
@@ -592,6 +594,37 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		() => findTables(readFrontMatter(previewBody).rest),
 		[previewBody],
 	);
+	const editTable = useCallback(
+		(offset: number) => {
+			const index = previewTables.findIndex((t) => t.from === offset);
+			const found = findTables(text)[index];
+			if (found) setDialog({ kind: "table", found });
+		},
+		[previewTables, text],
+	);
+	// The sticky bars stay below the page's title bar, and the preview's buttons below those.
+	useEffect(() => {
+		const root = document.documentElement.style;
+		const measure = () => {
+			const head = document
+				.querySelector(".page-head")
+				?.getBoundingClientRect();
+			const bar = document
+				.querySelector(".editor-bar")
+				?.getBoundingClientRect();
+			root.setProperty("--page-head-h", `${head?.height ?? 0}px`);
+			root.setProperty("--editor-bar-h", `${bar?.height ?? 0}px`);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		for (const el of document.querySelectorAll(".page-head, .editor-bar"))
+			observer.observe(el);
+		return () => {
+			observer.disconnect();
+			root.removeProperty("--page-head-h");
+			root.removeProperty("--editor-bar-h");
+		};
+	}, []);
 	const [caret, setCaret] = useState(-1);
 	useEffect(() => {
 		const track = () => {
@@ -633,6 +666,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 			}
 			article={{ slug, view: "edit", page }}
 			wide
+			full={editorFullWidth.value}
 		>
 			<form
 				class="wiki-editor"
@@ -774,6 +808,15 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 								<span class="editor-bar-note">Preview of the page</span>
 							)}
 							<div class="editor-bar-end">
+								<button
+									type="button"
+									class="btn small"
+									aria-pressed={editorFullWidth.value}
+									title="Use the whole width of the window"
+									onClick={() => setEditorFullWidth(!editorFullWidth.value)}
+								>
+									{editorFullWidth.value ? "Narrower" : "Wider"}
+								</button>
 								<Segmented
 									label="View"
 									options={views}
@@ -887,7 +930,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 										</ul>
 									</div>
 								)}
-								<Content body={previewBody} editor />
+								<Content body={previewBody} editor onEditTable={editTable} />
 							</section>
 						</div>
 					</div>

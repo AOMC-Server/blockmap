@@ -431,6 +431,11 @@
 	--page-max: 1320px;
 }
 
+/* The editor's "Wider": the whole width of the window. */
+.page-root:has(.wiki-layout.full) {
+	--page-max: none;
+}
+
 /* The sidebar stands beside the content from 1100px; below, the Menu button opens the same list. */
 .wiki-layout {
 	display: grid;
@@ -1522,4 +1527,12 @@ span.wiki-directive-error {
 
 .wiki-markup .wiki-rich-table :is(td, th) :is(ul, ol) {
 	padding-left: 18px;
+}
+
+/* In the editor's preview: the button that opens the table editor stays in view over a long table. */
+.wiki-markup .wiki-table-tools {
+	position: sticky;
+	top: calc(var(--page-head-h, 62px) + var(--editor-bar-h, 40px) + 4px);
+	z-index: 3;
+	margin: 0 0 4px;
 }

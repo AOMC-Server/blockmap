@@ -59,6 +59,8 @@ export function Content(props: {
 	after?: ComponentChildren;
 	/** Takes over clicks on links (see MarkupContext.onInternalLink); the wiki itself follows them. */
 	onInternalLink?: MarkupContext["onInternalLink"];
+	/** In the editor's preview: an "Edit table" button above each table block. */
+	onEditTable?: MarkupContext["onEditTable"];
 }) {
 	const {
 		body,
@@ -71,6 +73,7 @@ export function Content(props: {
 		infoboxLead,
 		empty,
 		after,
+		onEditTable,
 	} = props;
 	const parsed = useMemo(() => parseBody(body), [body]);
 	const slugs = useMemo(() => linkSlugs(parsed), [parsed]);
@@ -82,8 +85,9 @@ export function Content(props: {
 			editorMode: editor,
 			onInternalLink,
 			loadDirective,
+			onEditTable,
 		}),
-		[pageExists, editor, onInternalLink, loadDirective],
+		[pageExists, editor, onInternalLink, loadDirective, onEditTable],
 	);
 	const state = useMemo(
 		() => createState(parsed.tree, context),
