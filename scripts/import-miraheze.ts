@@ -20,10 +20,19 @@ import {
 	slugOf,
 } from "../shared/src/wiki";
 import {
+	createImageStore,
+	type ImageSource,
+	purgeImages,
+} from "./lib/importImages";
+import {
 	apiUrl,
+	type ConvertOptions,
 	convertTitle,
+	download,
 	fetchHistory,
+	fetchImageInfo,
 	fetchMainPage,
+	fileNamesIn,
 	infoboxPlayer,
 	isRedirect,
 	listPages,
@@ -42,6 +51,7 @@ const HELP = `Imports the pages of a MediaWiki site (such as a Miraheze wiki) wi
                       revisions to an existing user of this map
   --only <title>      import just this page (repeatable)
   --raw               keep the wikitext instead of converting it to Markdown (no pandoc needed)
+  --no-images         don't copy the pictures pages show (they become their caption)
   --detect-players    pages with an {{Infobox player}} become the player's own page (Player:<name>);
                       the name is looked up with Mojang, so this needs the network
   --player-pages <f>  JSON {"Source page": "MinecraftName"} of pages to make player pages
@@ -52,7 +62,7 @@ const HELP = `Imports the pages of a MediaWiki site (such as a Miraheze wiki) wi
   --dry-run           fetch and check everything, write nothing
 
 Every imported revision is marked with its source ("miraheze:<host>"), so --purge removes
-exactly those: pages left empty are deleted, pages that were edited here keep their own
+exactly those (and the pictures, kept in the file library's Wiki/<host> folder): pages left empty are deleted, pages that were edited here keep their own
 revisions, and the placeholder users go too. Revisions keep their time, comment and author. Editors that are not in --users become
 placeholder users named after them ("miraheze:<host>:<name>" is their id, so a second run
 finds them again). A rerun skips revisions that are already there and adds newer ones.
@@ -67,6 +77,7 @@ export type ImportReport = {
 	purged?: ReturnType<typeof purgeImport>;
 	pages: number;
 	revisions: number;
+	images: number;
 	skipped: string[];
 };
 
@@ -77,6 +88,8 @@ type Options = {
 	only: string[];
 	userMap: Record<string, string>;
 	raw: boolean;
+	/** Copy the pictures pages show (default true). */
+	images?: boolean;
 	dryRun: boolean;
 	/** Make the site's main page the front page even when one is set. */
 	home?: boolean;
@@ -93,7 +106,8 @@ export type Source = {
 	listPages(namespace: number): Promise<string[]>;
 	history(title: string, namespace: number): Promise<SourcePage>;
 	mainPage?(): Promise<string | null>;
-	convert(wikitext: string): Promise<string>;
+	convert(wikitext: string, opts?: ConvertOptions): Promise<string>;
+	images?: ImageSource;
 };
 
 export function liveSource(site: string): Source {
@@ -103,6 +117,10 @@ export function liveSource(site: string): Source {
 		history: (title, ns) => fetchHistory(api, title, ns),
 		mainPage: () => fetchMainPage(api),
 		convert: wikitextToMarkdown,
+		images: {
+			imageInfo: (names) => fetchImageInfo(api, names),
+			download,
+		},
 	};
 }
 
@@ -121,19 +139,31 @@ export async function importWiki(
 		src.close();
 		dbFile = copy;
 	}
+	const filesDir = opts.dryRun
+		? mkdtempSync(join(tmpdir(), "import-dry-files-"))
+		: paths.filesDir(opts.dataDir);
 	const db = createDb(dbFile);
 	const host = new URL(opts.site).hostname;
 	const importSource = `miraheze:${host}`;
 	const prefix = `${importSource}:`;
-	const report: ImportReport = { pages: 0, revisions: 0, skipped: [] };
-	const convert = opts.raw ? async (s: string) => s : source.convert;
+	const report: ImportReport = {
+		pages: 0,
+		revisions: 0,
+		images: 0,
+		skipped: [],
+	};
+	const convert = opts.raw
+		? async (s: string, _o?: ConvertOptions) => s
+		: source.convert;
 
 	try {
 		runMigrations(db);
 		if (opts.purge || opts.reimport) {
+			// Pictures first: their uploaders are among the placeholder users the purge removes.
+			const files = purgeImages(db, filesDir, host);
 			report.purged = purgeImport(db, importSource);
 			log(
-				`purged ${report.purged.revisions} revisions, ${report.purged.pagesDeleted} pages, ${report.purged.users} users`,
+				`purged ${report.purged.revisions} revisions, ${report.purged.pagesDeleted} pages, ${files} pictures, ${report.purged.users} users`,
 			);
 			if (opts.purge) return report;
 		}
@@ -173,6 +203,22 @@ export async function importWiki(
 			return id;
 		};
 
+		const images =
+			opts.raw || opts.images === false || !source.images
+				? null
+				: createImageStore({
+						db,
+						filesDir,
+						host,
+						source: source.images,
+						uploader: resolveAuthor,
+						importer: importAuthor(db, importSource),
+						onError: (line) => report.skipped.push(`picture ${line}`),
+					});
+		const convertOptions: ConvertOptions = {
+			image: (name) => images?.url(name) ?? null,
+		};
+
 		for (const { title: sourceTitle, ns } of titles) {
 			const page = await source.history(sourceTitle, ns);
 			const title = convertTitle(page.title);
@@ -188,6 +234,13 @@ export async function importWiki(
 				if (name) detected[title] = name;
 			}
 
+			if (images) {
+				const names = new Set<string>();
+				for (const r of revs)
+					for (const n of fileNamesIn(r.body ?? "")) names.add(n);
+				await images.ensure([...names]);
+			}
+
 			const prepared: {
 				at: number;
 				author: string;
@@ -198,7 +251,7 @@ export async function importWiki(
 				const at = new Date(r.timestamp).toISOString();
 				let body: string;
 				try {
-					body = await convert(r.body ?? "");
+					body = await convert(r.body ?? "", convertOptions);
 				} catch (err) {
 					if (err instanceof PandocMissing) throw err;
 					// Keep the text rather than lose the revision: the wikitext in a code block.
@@ -295,6 +348,7 @@ export async function importWiki(
 			}
 		}
 
+		report.images = images?.stored ?? 0;
 		const mojang = opts.mojang ?? createMojang();
 		const playerNames = new Map<string, string>();
 		for (const [t, n] of Object.entries(detected)) playerNames.set(t, n);
@@ -433,6 +487,7 @@ if (import.meta.main) {
 			users: { type: "string" },
 			only: { type: "string", multiple: true },
 			raw: { type: "boolean", default: false },
+			"no-images": { type: "boolean", default: false },
 			home: { type: "boolean", default: false },
 			"detect-players": { type: "boolean", default: false },
 			"player-pages": { type: "string" },
@@ -468,6 +523,7 @@ if (import.meta.main) {
 				only: values.only ?? [],
 				userMap,
 				raw: values.raw as boolean,
+				images: !values["no-images"],
 				dryRun: values["dry-run"] as boolean,
 				home: values.home as boolean,
 				detectPlayers: values["detect-players"] as boolean,
@@ -485,7 +541,7 @@ if (import.meta.main) {
 		);
 		if (values.purge) process.exit(0);
 		console.log(
-			`${values["dry-run"] ? "would import" : "imported"} ${report.revisions} revisions of ${report.pages} pages`,
+			`${values["dry-run"] ? "would import" : "imported"} ${report.revisions} revisions of ${report.pages} pages and ${report.images} pictures`,
 		);
 		for (const s of report.skipped) console.warn(`skipped ${s}`);
 	} catch (err) {

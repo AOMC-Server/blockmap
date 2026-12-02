@@ -1,20 +1,25 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { createDb, runMigrations } from "../server/src/db/client";
 import { insertPageRevision } from "../server/src/pages";
 import * as paths from "../server/src/paths";
 import { cleanupTempDirs, makeTempDir } from "../server/test/helpers";
 import { parseBody } from "../shared/src/wiki";
+import { parseTableBody, writeTable } from "../shared/src/wiki/table";
 import { importWiki, type Source } from "./import-miraheze";
 import {
 	convertTitle,
 	extractPieces,
+	fileNamesIn,
 	finishMarkdown,
 	infoboxFrontMatter,
 	infoboxPlayer,
 	isRedirect,
-	restorePieces,
+	parseFileLink,
 	wikitextToMarkdown,
 } from "./lib/mediawiki";
+import { cellText, cssColour, parseMwTable } from "./lib/wikitable";
 
 afterAll(cleanupTempDirs);
 
@@ -180,6 +185,92 @@ describe("player pages", () => {
 	});
 });
 
+describe("pictures", () => {
+	test("pages' pictures are copied once into Wiki/<host>, and purged with the import", async () => {
+		const dir = setup();
+		const png = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+		let downloads = 0;
+		const withPictures: Source = {
+			listPages: async () => ["Farm", "Mine"],
+			history: async (title, namespace) => ({
+				title,
+				namespace,
+				revisions: [
+					{
+						timestamp: T0,
+						user: "Zed",
+						comment: "",
+						body: "[[File:Farm_pic.png|thumb|Farm]] [[File:Nope.png]]",
+					},
+				],
+			}),
+			convert: async (s, o) =>
+				s.replace(/\[\[File:([^|\]]+)[^\]]*\]\]/g, (_m, n: string) => {
+					const url = o?.image?.(n.replace(/_/g, " "));
+					return url ? `![](${url})` : "missing";
+				}),
+			images: {
+				imageInfo: async (names) =>
+					new Map(
+						names.map((n) => [
+							n,
+							n === "Farm pic.png"
+								? {
+										name: n,
+										url: "https://x/farm.png",
+										thumbUrl: null,
+										bytes: png.byteLength,
+										timestamp: T0,
+										user: "Zed",
+									}
+								: null,
+						]),
+					),
+				download: async () => {
+					downloads++;
+					return png;
+				},
+			},
+		};
+		const report = await importWiki(opts(dir), withPictures);
+		expect(report.images).toBe(1);
+		expect(downloads).toBe(1);
+		expect(report.skipped).toEqual([
+			"picture Nope.png: no such file on the source wiki",
+		]);
+
+		const db = createDb(paths.dbFile(dir));
+		const body = db.$client
+			.query<{ body: string }, []>(
+				"SELECT body FROM page_revisions ORDER BY id LIMIT 1",
+			)
+			.get()?.body;
+		expect(body).toBe("![](/files/Wiki/x.miraheze.org/Farm%20pic.png) missing");
+		const entry = db.$client
+			.query<{ hash: string; uploaded_by: string; created_at: number }, []>(
+				"SELECT hash, uploaded_by, created_at FROM file_entries",
+			)
+			.get();
+		expect(entry?.uploaded_by).toBe("123");
+		expect(entry?.created_at).toBe(T0);
+		const file = join(paths.filesDir(dir), entry?.hash ?? "");
+		expect(existsSync(file)).toBe(true);
+		db.$client.close();
+
+		// Already there: not downloaded again.
+		await importWiki(opts(dir), withPictures);
+		expect(downloads).toBe(1);
+
+		await importWiki({ ...opts(dir), purge: true }, withPictures);
+		const after = createDb(paths.dbFile(dir));
+		expect(after.$client.query("SELECT 1 FROM file_entries").all().length).toBe(
+			0,
+		);
+		after.$client.close();
+		expect(existsSync(file)).toBe(false);
+	});
+});
+
 describe("purging an import", () => {
 	test("removes imported revisions, keeps native edits, and re-imports cleanly", async () => {
 		const dir = setup();
@@ -241,36 +332,135 @@ describe("mediawiki conversion helpers", () => {
 		);
 	});
 
-	test("tables and templates are held back, then put back as spoilers or inline code", () => {
+	test("tables, templates, pictures and galleries are held back from pandoc", () => {
 		const { text, pieces } = extractPieces(
-			"{{Infobox x|a={{y}}}}\nHi {{Coord|1}} there{{clear}}\n{|\n| a\n|}\n<noinclude>keep</noinclude>",
+			"{{Infobox x|a={{y}}}}\nHi {{Coord|1}} there{{clear}} [[File:A b.png|thumb|The [[x|y]]]] more\n{|\n| a\n|}\n<gallery>\nC.png|c\n</gallery>\n<noinclude>keep</noinclude>__NOTOC__",
 		);
-		expect(pieces.map((p) => [p.kind, p.source])).toEqual([
-			["template", "{{Infobox x|a={{y}}}}"],
-			["template", "{{Coord|1}}"],
-			["table", "{|\n| a\n|}"],
+		expect(pieces.map((p) => [p.kind, p.source, p.block])).toEqual([
+			["template", "{{Infobox x|a={{y}}}}", true],
+			["template", "{{Coord|1}}", false],
+			["image", "[[File:A b.png|thumb|The [[x|y]]]]", true],
+			["table", "{|\n| a\n|}", true],
+			["gallery", "<gallery>\nC.png|c\n</gallery>", true],
 		]);
-		expect(text).not.toContain("{{");
-		const md = restorePieces(text.replaceAll("\n\n", "\n\n"), pieces);
-		expect(md).toContain(':::spoiler{title="Template: Infobox x"}');
-		expect(md).toContain("`{{Coord|1}}`");
-		expect(md).toContain(':::spoiler{title="Table (wikitext)"}');
-		expect(md).toContain("keep");
-		const parsed = parseBody(md);
-		expect(parsed.directiveCount).toBe(2);
+		expect(text).not.toMatch(/\{\{|\[\[|NOTOC/);
+		expect(text).toContain("keep");
+		expect(text).toContain("\n\nmore");
+	});
+
+	test("picture links", () => {
+		expect(
+			parseFileLink("[[File:big_farm.png|thumb|left|alt=A farm|The [[Farm]]]]"),
+		).toEqual({
+			name: "Big farm.png",
+			frame: true,
+			width: "220px",
+			align: "left",
+			alt: "A farm",
+			caption: "The [[Farm]]",
+		});
+		expect(parseFileLink("[[Image:A.png|50x40px|link=X]]")).toMatchObject({
+			name: "A.png",
+			frame: false,
+			width: "50px",
+			align: null,
+			caption: "",
+		});
+		expect(
+			fileNamesIn(
+				"[[File:a_b.png]] {{Infobox|image = c.png}} <gallery>\nFile:d.png|x\n</gallery>",
+			).sort(),
+		).toEqual(["A b.png", "C.png", "D.png"]);
+	});
+
+	test("MediaWiki tables are read with spans, colours and multi-line cells", () => {
+		const t = parseMwTable(
+			'{| class="wikitable"\n|+ Farms\n! style="background:#fc0; width:30%" | Farm !! colspan="2" | Output\n|- style="background:lightgreen"\n| rowspan=2 | [[Iron|iron farm]] || a || b\n|\n* x\n* y\n{|\n| inner\n|}\n|}',
+		);
+		expect(t?.caption).toBe("Farms");
+		expect(
+			t?.rows[0]?.map((c) => [c.header, c.colspan, c.bg, c.width, c.body]),
+		).toEqual([
+			[true, 1, "#ffcc00", "30%", "Farm"],
+			[true, 2, null, null, "Output"],
+		]);
+		expect(t?.rows[1]?.map((c) => [c.rowspan, c.bg, c.body])).toEqual([
+			[2, "#90ee90", "[[Iron|iron farm]]"],
+			[1, "#90ee90", "a"],
+			[1, "#90ee90", "b"],
+			[1, "#90ee90", "* x\n* y\n{|\n| inner\n|}"],
+		]);
+		expect(
+			[
+				"#0f04",
+				"00800080",
+				"#ABC",
+				"rgb(255, 0, 10)",
+				"LightGreen",
+				"nope",
+			].map(cssColour),
+		).toEqual(["#bbffbb", "#7fbf7f", "#aabbcc", "#ff000a", "#90ee90", null]);
+		expect(cellText("a\n![p](/x)\n|b")).toBe("a\n\u200b![p](/x)\n\u200b|b");
+		const odd = writeTable({
+			caption: "",
+			widths: "",
+			model: {
+				rows: [
+					[
+						{
+							header: false,
+							colspan: 1,
+							rowspan: 2,
+							bg: null,
+							align: null,
+							valign: null,
+							body: cellText("`{{a|1||2}}` and x=1 | y"),
+						},
+						{
+							header: false,
+							colspan: 1,
+							rowspan: 1,
+							bg: null,
+							align: null,
+							valign: null,
+							body: cellText("b"),
+						},
+					],
+				],
+			},
+		});
+		expect(
+			parseTableBody(odd.split("\n").slice(1, -1).join("\n")).rows[0]?.map(
+				(c) => [c.rowspan, c.body],
+			),
+		).toEqual([
+			[2, "`{{a|1||2}}` and x=1 | y"],
+			[1, "b"],
+		]);
 	});
 
 	test("converts a page with pandoc, keeping what it cannot convert", async () => {
 		if (!Bun.which("pandoc")) return;
 		const md = await wikitextToMarkdown(
-			"{{Infobox x|a=1}}\n{{Other|b=2}}\n== H ==\n{|\n! A !! B\n|-\n| 1 || 2\n|}\n{|\n|-\n| rowspan=2 | 1\n|-\n| 2\n|}",
+			"{{Infobox x|a=1|image=Pic.png}}\n{{Other|b=2}}\n== H ==\n{|\n! A !! B\n|-\n| 1 || 2\n|}\n{|\n|-\n| rowspan=2 bgcolor=red | '''1'''\n| [[File:Pic.png|20px]]\n|-\n| 2\n|}\n[[File:Pic.png|thumb|A pic]] [[File:Gone.png]]",
+			{ image: (n) => (n === "Pic.png" ? "/files/Wiki/w/Pic.png" : null) },
 		);
+		expect(
+			md.startsWith("---\ninfobox: x\na: 1\nimage: /files/Wiki/w/Pic.png\n---"),
+		).toBe(true);
 		expect(md).toContain("## H");
 		expect(md).toContain("| A   | B   |");
-		expect(md).toContain("rowspan=2");
-		expect(md.startsWith("---\ninfobox: x\na: 1\n---")).toBe(true);
+		expect(md).toContain(
+			":::table\n| rowspan=2 bg=#ff0000 | **1**\n| ![Pic](</files/Wiki/w/Pic.png>){width=20px}\n|-\n| 2\n:::",
+		);
+		expect(md).toContain(
+			'![A pic](</files/Wiki/w/Pic.png> "A pic"){width=220px align=right}',
+		);
+		expect(md).toContain("*[image: Gone.png]*");
 		expect(md).toContain("{{Other|b=2}}");
-		expect(parseBody(md).directiveCount).toBe(2);
+		const parsed = parseBody(md);
+		expect(parsed.directiveCount).toBe(2);
+		expect(parsed.properties.image).toBe("/files/Wiki/w/Pic.png");
 	});
 
 	test("an infobox becomes front matter the wiki reads as properties", () => {
