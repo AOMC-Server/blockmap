@@ -386,6 +386,103 @@ export function restorePieces(
 	return out;
 }
 
+/** Splits a template's source into its name and parameters, at the `|` that are not inside a link or template. */
+export function parseTemplate(source: string): {
+	name: string;
+	named: [string, string][];
+} {
+	const inner = source.replace(/^\{\{/, "").replace(/\}\}$/, "");
+	const parts: string[] = [];
+	let depth = 0;
+	let current = "";
+	for (let i = 0; i < inner.length; i++) {
+		const two = inner.slice(i, i + 2);
+		if (two === "[[" || two === "{{") {
+			depth++;
+			current += two;
+			i++;
+		} else if (two === "]]" || two === "}}") {
+			depth--;
+			current += two;
+			i++;
+		} else if (inner[i] === "|" && depth === 0) {
+			parts.push(current);
+			current = "";
+		} else current += inner[i];
+	}
+	parts.push(current);
+	const named: [string, string][] = [];
+	for (const part of parts.slice(1)) {
+		const eq = part.indexOf("=");
+		const key = eq < 0 ? "" : part.slice(0, eq).trim();
+		if (/^[\p{L}\p{N}_ -]+$/u.test(key))
+			named.push([key, part.slice(eq + 1).trim()]);
+	}
+	return { name: (parts[0] ?? "").trim(), named };
+}
+
+/** One line of wikitext as this wiki's Markdown: links, bold, italics, line breaks, external links. */
+export function inlineWikitext(text: string): string {
+	return text
+		.replace(/<!--[\s\S]*?-->/g, "")
+		.replace(/<ref[^>]*\/>|<ref[^>]*>[\s\S]*?<\/ref>/gi, "")
+		.replace(/<br\s*\/?>/gi, ", ")
+		.replace(/<\/?[a-z][^>]*>/gi, "")
+		.replace(/\[\[(?:File|Image|Category):[^\]]*\]\]/gi, "")
+		.replace(
+			/\[\[:?([^\]|]+)(?:\|([^\]]*))?\]\]/g,
+			(_m, target: string, label?: string) => {
+				const [page = "", section] = target.split("#");
+				const title = convertTitle(page);
+				if (title === "") return label ?? "";
+				const link = section ? `${title}#${section}` : title;
+				return label && label !== title
+					? `[[${link}|${label.replace(/[\]|]/g, "")}]]`
+					: `[[${link}]]`;
+			},
+		)
+		.replace(
+			/\[((?:https?:)?\/\/[^\s\]]+)(?:\s+([^\]]*))?\]/g,
+			(_m, url: string, label?: string) => (label ? `[${label}](${url})` : url),
+		)
+		.replace(/'''''([^']+)'''''/g, "***$1***")
+		.replace(/'''([^']+)'''/g, "**$1**")
+		.replace(/''([^']+)''/g, "*$1*")
+		.replace(/\s*[\r\n]+\s*/g, " ")
+		.trim();
+}
+
+/**
+ * The front matter for an `{{Infobox …}}`: its named parameters become properties (what the wiki
+ * shows as the box at the top of a page), plus `infobox: <kind>` for finding pages of one kind.
+ * Null when the template is not an infobox or has nothing to show.
+ */
+export function infoboxFrontMatter(source: string): string | null {
+	const { name, named } = parseTemplate(source);
+	const kind = /^infobox[ _]*(.*)$/i.exec(name)?.[1]?.trim();
+	if (kind === undefined) return null;
+	const lines: string[] = [];
+	const seen = new Set<string>();
+	if (kind) {
+		lines.push(`infobox: ${inlineWikitext(kind).toLowerCase()}`);
+		seen.add("infobox");
+	}
+	for (const [rawKey, rawValue] of named) {
+		const key = rawKey
+			.toLowerCase()
+			.replace(/[^a-z0-9_ -]/g, "_")
+			.slice(0, 40)
+			.trim();
+		// `image` names a MediaWiki file, which this wiki's file library does not have.
+		if (key === "" || key === "image" || seen.has(key)) continue;
+		const value = inlineWikitext(rawValue);
+		if (value === "") continue;
+		seen.add(key);
+		lines.push(`${key}: ${value}`);
+	}
+	return lines.length > 0 ? `---\n${lines.join("\n")}\n---\n\n` : null;
+}
+
 /** Whether pandoc's answer for a table is a plain Markdown table with nothing lost. */
 function isCleanTable(source: string, markdown: string): boolean {
 	return (
@@ -411,7 +508,20 @@ async function convertPlain(wikitext: string): Promise<string> {
  * wikitext in collapsed spoilers (inline code inside a sentence); simple tables are converted.
  */
 export async function wikitextToMarkdown(wikitext: string): Promise<string> {
-	const { text, pieces } = extractPieces(wikitext);
+	const extracted = extractPieces(wikitext);
+	let { text } = extracted;
+	let { pieces } = extracted;
+	// An infobox that opens the page is its front matter, not a spoiler.
+	let front = "";
+	const first = pieces[0];
+	if (first?.kind === "template" && text.trimStart().startsWith(first.token)) {
+		const fm = infoboxFrontMatter(first.source);
+		if (fm) {
+			front = fm;
+			text = text.replace(first.token, "");
+			pieces = pieces.slice(1);
+		}
+	}
 	const tables = new Map<string, string>();
 	for (const piece of pieces) {
 		if (piece.kind !== "table") continue;
@@ -422,10 +532,9 @@ export async function wikitextToMarkdown(wikitext: string): Promise<string> {
 			if (err instanceof PandocMissing) throw err;
 		}
 	}
-	return restorePieces(
-		finishMarkdown(await convertPlain(text)),
-		pieces,
-		tables,
+	return (
+		front +
+		restorePieces(finishMarkdown(await convertPlain(text)), pieces, tables)
 	);
 }
 

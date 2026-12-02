@@ -9,6 +9,7 @@ import {
 	convertTitle,
 	extractPieces,
 	finishMarkdown,
+	infoboxFrontMatter,
 	infoboxPlayer,
 	isRedirect,
 	restorePieces,
@@ -262,12 +263,27 @@ describe("mediawiki conversion helpers", () => {
 	test("converts a page with pandoc, keeping what it cannot convert", async () => {
 		if (!Bun.which("pandoc")) return;
 		const md = await wikitextToMarkdown(
-			"{{Infobox x|a=1}}\n== H ==\n{|\n! A !! B\n|-\n| 1 || 2\n|}\n{|\n|-\n| rowspan=2 | 1\n|-\n| 2\n|}",
+			"{{Infobox x|a=1}}\n{{Other|b=2}}\n== H ==\n{|\n! A !! B\n|-\n| 1 || 2\n|}\n{|\n|-\n| rowspan=2 | 1\n|-\n| 2\n|}",
 		);
 		expect(md).toContain("## H");
 		expect(md).toContain("| A   | B   |");
 		expect(md).toContain("rowspan=2");
-		expect(md).toContain("{{Infobox x|a=1}}");
+		expect(md.startsWith("---\ninfobox: x\na: 1\n---")).toBe(true);
+		expect(md).toContain("{{Other|b=2}}");
 		expect(parseBody(md).directiveCount).toBe(2);
+	});
+
+	test("an infobox becomes front matter the wiki reads as properties", () => {
+		const fm = infoboxFrontMatter(
+			"{{Infobox location|name=High Farm|creators=[[Mozeytown]], '''Bob'''|x=1606|image=File:A.png|empty=|notes=a<br>b}}",
+		);
+		expect(fm).toBe(
+			"---\ninfobox: location\nname: High Farm\ncreators: [[Mozeytown]], **Bob**\nx: 1606\nnotes: a, b\n---\n\n",
+		);
+		expect(parseBody(`${fm}Text`).properties).toMatchObject({
+			infobox: "location",
+			x: "1606",
+		});
+		expect(infoboxFrontMatter("{{Coord|1|2}}")).toBeNull();
 	});
 });
