@@ -16,7 +16,6 @@ import {
 	useCallback,
 	useEffect,
 	useId,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -46,10 +45,12 @@ import { WikiFrame, WikiLink } from "./Frame";
 import { readFrontMatter } from "./frontMatter";
 import { altFromName, imageFiles, nameOf, uploadImage } from "./images";
 import { reloadWiki, wikiTick } from "./live";
+import type { Content as Node, Root } from "./mdast";
 import { PropertiesForm } from "./PropertiesForm";
 import { type DirectiveDefinition, directiveDefinitions } from "./registry";
 import { pageHref } from "./route";
 import { goto } from "./router";
+import { type Anchor, offsetTops, syncedScroll } from "./scrollSync";
 import { applyToSource, selectionOf } from "./source";
 import { TableBuilder } from "./TableBuilder";
 import {
@@ -224,16 +225,6 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 	// A player's page is titled with their name, which the server keeps.
 	const playerPage = page !== null && isPlayerTitle(page.title);
 
-	// The source grows with its text, so the page scrolls rather than a box inside it.
-	useLayoutEffect(() => {
-		const el = area.current;
-		if (!el) return;
-		const page = el.closest<HTMLElement>("main.page");
-		const top = page?.scrollTop;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight + 4}px`;
-		if (page && top !== undefined) page.scrollTop = top;
-	}, [text, shown]);
 	const tick = wikiTick.value;
 
 	const problem = titleError(title.trim(), {
@@ -602,29 +593,92 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		},
 		[previewTables, text],
 	);
-	// The sticky bars stay below the page's title bar, and the preview's buttons below those.
+	// The bars' heights, so that the text and the preview fill the window between them.
 	useEffect(() => {
 		const root = document.documentElement.style;
+		const bars = {
+			"--page-head-h": ".page-head",
+			"--editor-bar-h": ".editor-bar",
+			"--editor-savebar-h": ".editor-savebar",
+		};
 		const measure = () => {
-			const head = document
-				.querySelector(".page-head")
-				?.getBoundingClientRect();
-			const bar = document
-				.querySelector(".editor-bar")
-				?.getBoundingClientRect();
-			root.setProperty("--page-head-h", `${head?.height ?? 0}px`);
-			root.setProperty("--editor-bar-h", `${bar?.height ?? 0}px`);
+			for (const [name, selector] of Object.entries(bars)) {
+				const box = document.querySelector(selector)?.getBoundingClientRect();
+				root.setProperty(name, `${box?.height ?? 0}px`);
+			}
 		};
 		measure();
 		const observer = new ResizeObserver(measure);
-		for (const el of document.querySelectorAll(".page-head, .editor-bar"))
+		for (const el of document.querySelectorAll(Object.values(bars).join(",")))
 			observer.observe(el);
 		return () => {
 			observer.disconnect();
-			root.removeProperty("--page-head-h");
-			root.removeProperty("--editor-bar-h");
+			for (const name of Object.keys(bars)) root.removeProperty(name);
 		};
 	}, []);
+
+	// Side by side, the preview follows the text: its headings and tables line up with theirs.
+	const previewPane = useRef<HTMLElement>(null);
+	const anchors = useRef<Anchor[]>([]);
+	const follow = useCallback(() => {
+		const el = area.current;
+		const pane = previewPane.current;
+		if (!el || !pane || shown !== "split") return;
+		pane.scrollTop = syncedScroll(
+			el.scrollTop,
+			anchors.current,
+			el.scrollHeight - el.clientHeight,
+			pane.scrollHeight - pane.clientHeight,
+		);
+	}, [shown]);
+	useEffect(() => {
+		const el = area.current;
+		const pane = previewPane.current;
+		if (!el || !pane || shown !== "split") return;
+		const measure = () => {
+			const marks = previewMarks(previewParsed.tree);
+			const sources = offsetTops(
+				el,
+				marks.map((m) => m.offset),
+			);
+			const paneTop = pane.getBoundingClientRect().top - pane.scrollTop;
+			const tables = pane.querySelectorAll(".wiki-table-block");
+			const found: Anchor[] = [];
+			marks.forEach((m, i) => {
+				const target =
+					m.kind === "heading"
+						? pane.querySelector(`[id="${CSS.escape(m.anchor)}"]`)
+						: tables[m.index];
+				if (!target) return;
+				found.push({
+					source: (sources[i] ?? 0) - 8,
+					preview: target.getBoundingClientRect().top - paneTop - 8,
+				});
+			});
+			anchors.current = found;
+			follow();
+		};
+		const frame = requestAnimationFrame(measure);
+		const observer = new ResizeObserver(measure);
+		// The preview's content settles after it is drawn (links checked, pictures loaded), and
+		// parts come and go (the list of missing pages).
+		const watch = () => {
+			observer.disconnect();
+			observer.observe(el);
+			for (const child of pane.children) observer.observe(child);
+		};
+		watch();
+		const added = new MutationObserver(() => {
+			watch();
+			measure();
+		});
+		added.observe(pane, { childList: true });
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+			added.disconnect();
+		};
+	}, [previewParsed, shown, follow]);
 	const [caret, setCaret] = useState(-1);
 	useEffect(() => {
 		const track = () => {
@@ -808,15 +862,6 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 								<span class="editor-bar-note">Preview of the page</span>
 							)}
 							<div class="editor-bar-end">
-								<button
-									type="button"
-									class="btn small"
-									aria-pressed={editorFullWidth.value}
-									title="Use the whole width of the window"
-									onClick={() => setEditorFullWidth(!editorFullWidth.value)}
-								>
-									{editorFullWidth.value ? "Narrower" : "Wider"}
-								</button>
 								<Segmented
 									label="View"
 									options={views}
@@ -834,6 +879,19 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 								>
 									Help
 								</a>
+								<button
+									type="button"
+									class="editor-width-toggle"
+									aria-pressed={editorFullWidth.value}
+									title={
+										editorFullWidth.value
+											? "Back to the usual width"
+											: "Use the whole width of the window"
+									}
+									onClick={() => setEditorFullWidth(!editorFullWidth.value)}
+								>
+									{editorFullWidth.value ? "Narrower" : "Wider"}
+								</button>
 							</div>
 						</div>
 
@@ -852,6 +910,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 										choices.length > 0 ? `${listId}-${current}` : undefined
 									}
 									onInput={(e) => onSource(e.currentTarget)}
+									onScroll={follow}
 									onClick={(e) =>
 										setTrigger(
 											findTrigger(
@@ -912,6 +971,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 							</div>
 
 							<section
+								ref={previewPane}
 								class="wiki-pane wiki-preview"
 								aria-label="Preview"
 								hidden={shown === "write"}
@@ -1032,6 +1092,30 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 			)}
 		</WikiFrame>
 	);
+}
+
+type PreviewMark =
+	| { kind: "heading"; offset: number; anchor: string }
+	| { kind: "table"; offset: number; index: number };
+
+/** The headings and table blocks of the text, in order, with where each starts in it. */
+function previewMarks(tree: Root): PreviewMark[] {
+	const marks: PreviewMark[] = [];
+	let tables = 0;
+	const visit = (node: Root | Node) => {
+		const offset = node.position?.start.offset;
+		if (node.type === "heading" && offset !== undefined && node.data?.id)
+			marks.push({ kind: "heading", offset, anchor: node.data.id });
+		if (node.type === "wikiTable") {
+			if (offset !== undefined)
+				marks.push({ kind: "table", offset, index: tables });
+			tables++;
+			return;
+		}
+		if ("children" in node) for (const child of node.children) visit(child);
+	};
+	visit(tree);
+	return marks;
 }
 
 /** The body with its text (everything after the properties) replaced. */
