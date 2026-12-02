@@ -585,14 +585,15 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		() => findTables(readFrontMatter(previewBody).rest),
 		[previewBody],
 	);
-	const editTable = useCallback(
-		(offset: number) => {
-			const index = previewTables.findIndex((t) => t.from === offset);
-			const found = findTables(text)[index];
-			if (found) setDialog({ kind: "table", found });
-		},
-		[previewTables, text],
-	);
+	// The same function while typing, so that the preview is not drawn again for each key.
+	const latestText = useRef({ text, previewTables });
+	latestText.current = { text, previewTables };
+	const editTable = useCallback((offset: number) => {
+		const { text, previewTables } = latestText.current;
+		const index = previewTables.findIndex((t) => t.from === offset);
+		const found = findTables(text)[index];
+		if (found) setDialog({ kind: "table", found });
+	}, []);
 	// The bars' heights, so that the text and the preview fill the window between them.
 	useEffect(() => {
 		const root = document.documentElement.style;
@@ -990,7 +991,12 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 										</ul>
 									</div>
 								)}
-								<Content body={previewBody} editor onEditTable={editTable} />
+								<Content
+									body={previewBody}
+									parsed={previewParsed}
+									editor
+									onEditTable={editTable}
+								/>
 							</section>
 						</div>
 					</div>

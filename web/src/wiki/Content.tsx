@@ -43,6 +43,8 @@ const CONTENTS_FROM = 3;
  */
 export function Content(props: {
 	body: string;
+	/** `parseBody(body)`, when the caller has it already. */
+	parsed?: ParsedBody;
 	/** The live page the text belongs to: it gets the "On the map" part. Left out for an old revision or the preview. */
 	page?: WikiPage;
 	/** What the map has of the page, from `useOnMap`. */
@@ -75,7 +77,8 @@ export function Content(props: {
 		after,
 		onEditTable,
 	} = props;
-	const parsed = useMemo(() => parseBody(body), [body]);
+	const given = props.parsed;
+	const parsed = useMemo(() => given ?? parseBody(body), [given, body]);
 	const slugs = useMemo(() => linkSlugs(parsed), [parsed]);
 	const pageExists = usePageExistence(slugs);
 	const loadDirective = useDirectiveLoader();

@@ -366,6 +366,34 @@ function containerParts(source: string, node: RootContent) {
 }
 
 /**
+ * The cells of the last text parsed, by their source. Editing a page parses it again and again,
+ * and a big table's cells are most of the work; most of them have not changed. Only the last
+ * parse's cells are kept.
+ */
+let lastCells = new Map<string, RootContent[]>();
+let theseCells = new Map<string, RootContent[]>();
+
+function cellContent(
+	text: string,
+	footnotes: string,
+	depth: number,
+): RootContent[] {
+	// Only a cell that refers to a footnote needs them.
+	const source =
+		footnotes === "" || !text.includes("[^") ? text : `${text}\n\n${footnotes}`;
+	const known = theseCells.get(source) ?? lastCells.get(source);
+	if (known) {
+		theseCells.set(source, known);
+		return known;
+	}
+	const content = parseTree(source, depth + 1).children.filter(
+		(c) => c.type !== "footnoteDefinition",
+	);
+	theseCells.set(source, content);
+	return content;
+}
+
+/**
  * `footnotes` are the page's footnote definitions as source: a cell is parsed on its own, so a
  * reference in it needs them to be a reference at all.
  */
@@ -402,10 +430,7 @@ function tableTransform(
 					children: row.map(({ body: text, ...cell }) => ({
 						type: "wikiTableCell",
 						...cell,
-						children: parseTree(
-							footnotes === "" ? text : `${text}\n\n${footnotes}`,
-							depth + 1,
-						).children.filter((c) => c.type !== "footnoteDefinition"),
+						children: cellContent(text, footnotes, depth),
 					})),
 				})),
 			} as WikiTable;
@@ -415,15 +440,18 @@ function tableTransform(
 	}
 }
 
+// Made once: a page with a big table parses every cell on its own.
+const MARKDOWN_OPTIONS = {
+	extensions: [
+		gfm(),
+		directive(),
+		{ disable: { null: ["htmlFlow", "htmlText"] } },
+	],
+	mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown()],
+};
+
 function parseTree(source: string, depth = 0): Root {
-	const tree = fromMarkdown(source, {
-		extensions: [
-			gfm(),
-			directive(),
-			{ disable: { null: ["htmlFlow", "htmlText"] } },
-		],
-		mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown()],
-	});
+	const tree = fromMarkdown(source, MARKDOWN_OPTIONS);
 	literalProse(tree, source);
 	pictureAttributes(tree);
 	linkify(tree);
@@ -508,7 +536,9 @@ export function parseBody(body: string): ParsedBody {
 	const fm = frontMatter(body);
 	const properties = fm?.properties ?? {};
 	const source = fm?.rest ?? body;
+	theseCells = new Map();
 	const tree = parseTree(source);
+	lastCells = theseCells;
 	const sections = annotateHeadings(tree);
 
 	let summary = "";

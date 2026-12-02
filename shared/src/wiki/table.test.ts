@@ -120,3 +120,19 @@ describe("footnotes in a table", () => {
 		);
 	});
 });
+
+describe("parsing again after an edit", () => {
+	const cells = (body: string) =>
+		JSON.stringify(parseBody(body).tree, (k, v) =>
+			k === "position" ? undefined : v,
+		);
+
+	test("a changed cell is parsed again; the others are as a fresh parse makes them", () => {
+		const before = ":::table\n| **a**\n| b[^1]\n:::\n\n[^1]: one\n";
+		const after = ":::table\n| **a**\n| c[^1]\n:::\n\n[^1]: two\n";
+		const fresh = cells(after);
+		cells(before);
+		expect(cells(after)).toBe(fresh);
+		expect(cells(after)).toContain('"value":"c"');
+	});
+});
