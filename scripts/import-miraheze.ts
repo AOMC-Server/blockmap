@@ -11,7 +11,7 @@ import {
 	purgeImport,
 } from "../server/src/pages";
 import * as paths from "../server/src/paths";
-import { addPlayer, movePageToPlayer } from "../server/src/players";
+import { movePageToPlayer } from "../server/src/players";
 import {
 	MAX_COMMENT,
 	MAX_PAGE_BODY,
@@ -59,6 +59,9 @@ Pages whose latest revision is a redirect, and titles already taken by another p
 Stop the server or let it be: the import is one transaction per page, but running servers
 will not announce the new pages live until they are reloaded.`;
 
+/** Mojang lookups in flight at once. */
+const LOOKUPS = 8;
+
 export type ImportReport = {
 	purged?: ReturnType<typeof purgeImport>;
 	pages: number;
@@ -79,7 +82,7 @@ type Options = {
 	detectPlayers?: boolean;
 	/** Source page title → Minecraft name. */
 	playerPages?: Record<string, string>;
-	mojang?: Mojang;
+	mojang?: Pick<Mojang, "idByName">;
 	purge?: boolean;
 	reimport?: boolean;
 	log?: (line: string) => void;
@@ -295,42 +298,83 @@ export async function importWiki(
 		for (const [t, n] of Object.entries(detected)) playerNames.set(t, n);
 		for (const [t, n] of Object.entries(opts.playerPages ?? {}))
 			playerNames.set(convertTitle(t), n);
+
+		// Players the map already has need no lookup; the others are asked from Mojang a few at a
+		// time, for their UUID only. Heads and current names are filled in later by the server's
+		// refresher (the rows are added as never checked).
+		const playerByName = new Map<
+			string,
+			{ id: number; name: string; page_id: number | null } | null
+		>();
+		const findLocal = (name: string) =>
+			db.$client
+				.query<{ id: number; name: string; page_id: number | null }, [string]>(
+					"SELECT id, name, page_id FROM players WHERE lower(name) = lower(?)",
+				)
+				.get(name);
+		const unknown = new Set<string>();
+		for (const name of playerNames.values()) {
+			const key = name.toLowerCase();
+			if (playerByName.has(key)) continue;
+			const local = findLocal(name);
+			playerByName.set(key, local);
+			if (!local) unknown.add(name);
+		}
+		const lookupErrors = new Map<string, string>();
+		const queue = [...unknown];
+		log(`${queue.length} players to look up with Mojang`);
+		await Promise.all(
+			Array.from({ length: Math.min(LOOKUPS, queue.length) }, async () => {
+				for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+					try {
+						const found = await mojang.idByName(name);
+						if (!found) continue;
+						db.$client.run(
+							"INSERT OR IGNORE INTO players (uuid, name, checked_at, created_at) VALUES (?, ?, 0, ?)",
+							[found.uuid, found.name, Date.now()],
+						);
+						const row = db.$client
+							.query<
+								{ id: number; name: string; page_id: number | null },
+								[string]
+							>("SELECT id, name, page_id FROM players WHERE uuid = ?")
+							.get(found.uuid);
+						playerByName.set(name.toLowerCase(), row);
+					} catch (err) {
+						lookupErrors.set(
+							name.toLowerCase(),
+							err instanceof Error ? err.message : String(err),
+						);
+					}
+				}
+			}),
+		);
+
 		for (const [title, name] of playerNames) {
-			try {
-				const profile = await mojang.byName(name);
-				if (!profile) {
-					report.skipped.push(`${title}: no Minecraft account named ${name}`);
-					continue;
-				}
-				const { player } = await addPlayer(db, mojang, profile, null);
-				const row = db.$client
-					.query<
-						{ id: number; name: string; page_id: number | null },
-						[number]
-					>("SELECT id, name, page_id FROM players WHERE id = ?")
-					.get(player.id);
-				if (!row) continue;
-				const moved = movePageToPlayer(
-					db,
-					importAuthor(db, importSource),
-					{ id: row.id, name: row.name, pageId: row.page_id },
-					title,
-				);
-				if (!moved.ok) {
-					report.skipped.push(`${title} → ${name}: ${moved.error}`);
-					continue;
-				}
-				if (moved.save)
-					db.$client.run(
-						"UPDATE page_revisions SET import_source = ? WHERE id = ?",
-						[importSource, moved.save.revision.id],
-					);
-				log(`${title} is now ${name}'s player page`);
-			} catch (err) {
+			const key = name.toLowerCase();
+			const row = findLocal(name) ?? playerByName.get(key) ?? null;
+			if (!row) {
 				report.skipped.push(
-					`${title} → ${name}: ${err instanceof Error ? err.message : err}`,
+					`${title}: ${lookupErrors.get(key) ?? `no Minecraft account named ${name}`}`,
 				);
+				continue;
 			}
+			const moved = movePageToPlayer(
+				db,
+				importAuthor(db, importSource),
+				{ id: row.id, name: row.name, pageId: row.page_id },
+				title,
+			);
+			if (!moved.ok) {
+				report.skipped.push(`${title} → ${name}: ${moved.error}`);
+				continue;
+			}
+			if (moved.save)
+				db.$client.run(
+					"UPDATE page_revisions SET import_source = ? WHERE id = ?",
+					[importSource, moved.save.revision.id],
+				);
+			log(`${title} is now ${row.name}'s player page`);
 		}
 
 		const main = await source.mainPage?.();

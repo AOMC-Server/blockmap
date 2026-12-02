@@ -72,6 +72,18 @@ export function createMojang(fetchFn: typeof fetch = fetch) {
 		return byUuid(body.id);
 	}
 
+	/** Just the UUID and exact name of the account that has the name now (one request, no skin). */
+	async function idByName(
+		name: string,
+	): Promise<{ uuid: string; name: string } | null> {
+		const body = (await get(NAME_API + encodeURIComponent(name))) as {
+			id?: string;
+			name?: string;
+		} | null;
+		if (!body?.id) return null;
+		return { uuid: normalizeUuid(body.id), name: body.name ?? name };
+	}
+
 	/** The skin PNG at `url`. */
 	async function skin(url: string): Promise<Buffer> {
 		let res: Response;
@@ -86,7 +98,7 @@ export function createMojang(fetchFn: typeof fetch = fetch) {
 		return Buffer.from(await res.arrayBuffer());
 	}
 
-	return { byUuid, byName, skin };
+	return { byUuid, byName, idByName, skin };
 }
 
 function skinUrlOf(properties: { name: string; value: string }[]) {

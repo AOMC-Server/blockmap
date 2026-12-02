@@ -127,14 +127,12 @@ describe("front page", () => {
 describe("player pages", () => {
 	test("an infobox page becomes the player's own page and is purged with the import", async () => {
 		const dir = setup();
+		let lookups = 0;
 		const mojang = {
-			byName: async (name: string) => ({
-				uuid: "8667ba71-b85a-4004-af54-457a9734eed8",
-				name,
-				skinUrl: null,
-			}),
-			byUuid: async () => null,
-			skin: async () => Buffer.alloc(0),
+			idByName: async (name: string) => {
+				lookups++;
+				return { uuid: "8667ba71-b85a-4004-af54-457a9734eed8", name };
+			},
 		};
 		const withInfobox: Source = {
 			...source,
@@ -164,6 +162,7 @@ describe("player pages", () => {
 			)
 			.get();
 		expect(row?.slug).toBe("Player:Zed_01");
+		expect(lookups).toBe(1);
 		db.$client.close();
 
 		const purged = await importWiki({ ...opts(dir), purge: true }, withInfobox);
