@@ -181,7 +181,11 @@ function listRevisions(
 	const conditions = [sql`1 = 1`];
 	if (where.pageId !== undefined)
 		conditions.push(sql`r.page_id = ${where.pageId}`);
-	if (where.before !== undefined) conditions.push(sql`r.id < ${where.before}`);
+	// Newest by time, not by id: imported revisions are added later than they were made.
+	if (where.before !== undefined)
+		conditions.push(
+			sql`(r.created_at, r.id) < (SELECT b.created_at, b.id FROM page_revisions b WHERE b.id = ${where.before})`,
+		);
 	if (where.id !== undefined) conditions.push(sql`r.id = ${where.id}`);
 	return db.all<RevisionRow>(sql`
 		SELECT r.id AS id, r.page_id AS pageId, r.title AS title, r.comment AS comment,
@@ -193,7 +197,7 @@ function listRevisions(
 			JOIN users u ON u.id = r.author_id
 			JOIN page_current pc ON pc.page_id = r.page_id
 		WHERE ${sql.join(conditions, sql` AND `)}
-		ORDER BY r.id DESC LIMIT ${limit}`);
+		ORDER BY r.created_at DESC, r.id DESC LIMIT ${limit}`);
 }
 
 const revisionInfo = (r: RevisionRow): WikiRevisionInfo => ({

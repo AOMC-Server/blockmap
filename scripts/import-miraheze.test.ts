@@ -1,0 +1,175 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { createDb, runMigrations } from "../server/src/db/client";
+import { insertPageRevision } from "../server/src/pages";
+import * as paths from "../server/src/paths";
+import { cleanupTempDirs, makeTempDir } from "../server/test/helpers";
+import { importWiki, type Source } from "./import-miraheze";
+import { convertTitle, finishMarkdown, isRedirect } from "./lib/mediawiki";
+
+afterAll(cleanupTempDirs);
+
+function getPageId(db: ReturnType<typeof createDb>, title: string): number {
+	return db.$client
+		.query<{ page_id: number }, [string]>(
+			"SELECT page_id FROM page_current WHERE title = ?",
+		)
+		.get(title)!.page_id;
+}
+
+const T0 = Date.parse("2020-01-01T00:00:00Z");
+
+const source: Source = {
+	listPages: async () => ["Iron farm", "Old", "Docs/Setup"],
+	history: async (title, namespace) => ({
+		title,
+		namespace,
+		revisions:
+			title === "Old"
+				? [{ timestamp: T0, user: "Zed", comment: "", body: "#REDIRECT [[X]]" }]
+				: [
+						{ timestamp: T0, user: "Zed", comment: "first", body: "one" },
+						{ timestamp: T0 + 1000, user: "1.2.3.4", comment: "", body: "two" },
+					],
+	}),
+	convert: async (s) => s,
+};
+
+function setup() {
+	const dir = makeTempDir();
+	const db = createDb(paths.dbFile(dir));
+	runMigrations(db);
+	db.$client.run(
+		"INSERT INTO users (id, username, created_at, last_login_at) VALUES ('123', 'zed', 0, 0)",
+	);
+	db.$client.close();
+	return dir;
+}
+
+const opts = (dataDir: string) => ({
+	dataDir,
+	site: "https://x.miraheze.org",
+	namespaces: [0],
+	only: [],
+	userMap: { Zed: "123" },
+	raw: false,
+	dryRun: false,
+});
+
+describe("import-miraheze", () => {
+	test("keeps revision times and authors, and a rerun adds nothing", async () => {
+		const dir = setup();
+		const report = await importWiki(opts(dir), source);
+		expect(report.revisions).toBe(4);
+		expect(report.skipped.length).toBe(1);
+
+		const db = createDb(paths.dbFile(dir));
+		const rows = db.$client
+			.query<{ title: string; author_id: string; created_at: number }, []>(
+				"SELECT title, author_id, created_at FROM page_revisions WHERE title = 'Iron farm' ORDER BY id",
+			)
+			.all();
+		expect(rows.map((r) => [r.author_id, r.created_at])).toEqual([
+			["123", T0],
+			["miraheze:x.miraheze.org:1.2.3.4", T0 + 1000],
+		]);
+		const slugs = db.$client
+			.query<{ slug: string }, []>(
+				"SELECT slug FROM page_current ORDER BY slug",
+			)
+			.all();
+		expect(slugs.map((s) => s.slug)).toEqual(["Docs_-_Setup", "Iron_farm"]);
+		db.$client.close();
+
+		const again = await importWiki(opts(dir), source);
+		expect(again.revisions).toBe(0);
+	});
+
+	test("a dry run writes nothing", async () => {
+		const dir = setup();
+		const report = await importWiki({ ...opts(dir), dryRun: true }, source);
+		expect(report.revisions).toBe(4);
+		const db = createDb(paths.dbFile(dir));
+		expect(db.$client.query("SELECT 1 FROM page_revisions").all().length).toBe(
+			0,
+		);
+		db.$client.close();
+	});
+});
+
+describe("front page", () => {
+	test("the site's main page becomes the front page when none is set", async () => {
+		const dir = setup();
+		const pre = createDb(paths.dbFile(dir));
+		pre.$client.run(
+			"INSERT INTO map_info (id, name, tile_size, created_at) VALUES (1, 'm', 512, 0)",
+		);
+		pre.$client.close();
+		await importWiki(opts(dir), {
+			...source,
+			mainPage: async () => "Iron farm",
+		});
+		const db = createDb(paths.dbFile(dir));
+		const home = db.$client
+			.query<{ slug: string }, []>(
+				"SELECT slug FROM page_current c JOIN map_info m ON m.home_page_id = c.page_id",
+			)
+			.get();
+		expect(home?.slug).toBe("Iron_farm");
+		db.$client.close();
+	});
+});
+
+describe("purging an import", () => {
+	test("removes imported revisions, keeps native edits, and re-imports cleanly", async () => {
+		const dir = setup();
+		await importWiki(opts(dir), source);
+		const db = createDb(paths.dbFile(dir));
+		const native = insertPageRevision(db, getPageId(db, "Iron farm"), "123", {
+			title: "Iron farm",
+			body: "mine",
+			comment: "",
+		});
+		expect(native.ok).toBe(true);
+		db.$client.close();
+
+		const purged = await importWiki({ ...opts(dir), purge: true }, source);
+		expect(purged.purged).toMatchObject({
+			revisions: 4,
+			pagesDeleted: 1,
+			pagesKept: 1,
+			users: 1,
+		});
+		const after = createDb(paths.dbFile(dir));
+		const rows = after.$client
+			.query<{ body: string }, []>(
+				"SELECT body FROM page_current c JOIN page_revisions r ON r.id = c.revision_id",
+			)
+			.all();
+		expect(rows.map((r) => r.body)).toEqual(["mine"]);
+		after.$client.close();
+
+		const again = await importWiki({ ...opts(dir), reimport: true }, source);
+		// "Iron farm" now has a page of its own here, so only the other page comes back.
+		expect(again.revisions).toBe(2);
+	});
+});
+
+describe("mediawiki conversion helpers", () => {
+	test("titles", () => {
+		expect(convertTitle("Docs/Setup_guide")).toBe("Docs - Setup guide");
+		expect(convertTitle("A [b]")).toBe("A b");
+	});
+	test("redirects", () => {
+		expect(isRedirect("#redirect [[A]]")).toBe(true);
+		expect(isRedirect("text")).toBe(false);
+	});
+	test("wiki links and images", () => {
+		expect(
+			finishMarkdown(
+				'See [the mine](Deep_mine "x"), [Spawn](Spawn "x"), [sec](Spawn#Big_one "x") ![pic](File:A_b.png "x")',
+			),
+		).toBe(
+			"See [[Deep mine|the mine]], [[Spawn]], [[Spawn#Big one|sec]] *[image: pic]*",
+		);
+	});
+});

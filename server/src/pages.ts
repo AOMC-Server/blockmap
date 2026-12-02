@@ -41,6 +41,10 @@ export type PageContent = {
 	deleted?: boolean;
 	/** Allows a `Player:` title: a player's own page. */
 	player?: boolean;
+	/** When the revision was made, for revisions imported from elsewhere; default: now. */
+	createdAt?: number;
+	/** Marks a revision as imported from this source, so it can be purged again. */
+	importSource?: string;
 };
 
 type Issue = { path: string[]; message: string };
@@ -230,6 +234,10 @@ function write(
 		.values({
 			pageId,
 			authorId,
+			...(content.createdAt === undefined
+				? {}
+				: { createdAt: content.createdAt }),
+			importSource: content.importSource ?? null,
 			deleted: content.deleted ?? false,
 			title: prepared.title,
 			body: content.body,
@@ -725,4 +733,83 @@ export function liveSlugs(
 			.all()
 			.map((r) => [r.id, r.slug]),
 	);
+}
+
+export type PurgeReport = {
+	revisions: number;
+	pagesDeleted: number;
+	pagesKept: number;
+	users: number;
+};
+
+/**
+ * Removes every revision imported from `source` (an `import_source` value). Pages left without
+ * revisions are deleted, with the links to them from layers, features, players and the front page;
+ * pages that have revisions made here keep those, and their index is made again. Placeholder
+ * users named `<source>:<name>` that nothing refers to any more are deleted too.
+ */
+export function purgeImport(db: Db, source: string): PurgeReport {
+	return db.transaction((tx) => {
+		const touched = tx
+			.selectDistinct({ pageId: pageRevisions.pageId })
+			.from(pageRevisions)
+			.where(eq(pageRevisions.importSource, source))
+			.all()
+			.map((r) => r.pageId);
+		const report: PurgeReport = {
+			revisions: 0,
+			pagesDeleted: 0,
+			pagesKept: 0,
+			users: 0,
+		};
+		if (touched.length === 0) return report;
+
+		report.revisions = tx
+			.delete(pageRevisions)
+			.where(eq(pageRevisions.importSource, source))
+			.returning({ id: pageRevisions.id })
+			.all().length;
+
+		const gone: number[] = [];
+		for (const pageId of touched) {
+			const left = tx
+				.select({ id: pageRevisions.id })
+				.from(pageRevisions)
+				.where(eq(pageRevisions.pageId, pageId))
+				.limit(1)
+				.get();
+			if (left) report.pagesKept++;
+			else gone.push(pageId);
+		}
+		for (const pageId of gone) {
+			for (const table of ["layers", "feature_revisions", "players"])
+				tx.run(
+					sql.raw(
+						`UPDATE ${table} SET page_id = NULL WHERE page_id = ${pageId}`,
+					),
+				);
+			tx.run(
+				sql`UPDATE map_info SET home_page_id = NULL WHERE home_page_id = ${pageId}`,
+			);
+			tx.run(sql`DELETE FROM page_search WHERE rowid = ${pageId}`);
+			tx.delete(pages).where(eq(pages.id, pageId)).run();
+		}
+		report.pagesDeleted = gone.length;
+		if (report.pagesKept > 0) rebuildPageIndex(tx as unknown as Db);
+
+		const prefix = `${source}:`;
+		const orphans = tx.all<{ id: string }>(sql`
+			SELECT u.id FROM users u
+			WHERE substr(u.id, 1, ${prefix.length}) = ${prefix}
+				AND NOT EXISTS (SELECT 1 FROM page_revisions r WHERE r.author_id = u.id)
+				AND NOT EXISTS (SELECT 1 FROM page_current c WHERE c.author_id = u.id OR c.created_by = u.id)`);
+		for (const { id } of orphans)
+			try {
+				tx.run(sql`DELETE FROM users WHERE id = ${id}`);
+				report.users++;
+			} catch {
+				// still referenced somewhere (a foreign key): keep it
+			}
+		return report;
+	});
 }

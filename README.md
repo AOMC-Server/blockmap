@@ -164,6 +164,8 @@ An unknown directive shows its content as plain Markdown, with a warning for edi
 
 **Rebuilding the index.** The wiki's index (current pages, links, properties, redirects and search) is derived from the page revisions; `bun run wiki:reindex --data ./data` makes it again, e.g. after a change to how pages are read.
 
+**Importing from MediaWiki.** `bun run import-miraheze https://<name>.miraheze.org --data ./data` copies pages with all their revisions from a MediaWiki site (needs [pandoc](https://pandoc.org) to turn wikitext into Markdown, or `--raw` to keep wikitext). Revisions keep their original time and comment. Editors become placeholder users named after them (id `miraheze:<host>:<name>`); `--users map.json` (`{"SourceName": "<discord id>"}`) attributes a source editor to an existing user instead. Titles are adjusted to this wiki's rules (`A/B` becomes `A - B`), links between pages become `[[…]]`, images become a caption, redirects and taken titles are skipped, and a rerun only adds new revisions. Imported revisions are marked with their source, so `--purge` removes exactly what an import added (pages left empty are deleted, pages edited here keep their own revisions, the placeholder users go too) and `--reimport` does a purge followed by a fresh import. Try it first with `--dry-run`; `--namespaces`, `--only` and `--help` are explained by `--help`.
+
 **Licence.** Page text is available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as the editor and the footer of each page say.
 
 ## API

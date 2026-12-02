@@ -1,0 +1,358 @@
+import { Database } from "bun:sqlite";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { createDb, runMigrations } from "../server/src/db/client";
+import {
+	createPage,
+	insertPageRevision,
+	purgeImport,
+} from "../server/src/pages";
+import * as paths from "../server/src/paths";
+import {
+	MAX_COMMENT,
+	MAX_PAGE_BODY,
+	normalizeTitle,
+	slugKey,
+	slugOf,
+} from "../shared/src/wiki";
+import {
+	apiUrl,
+	convertTitle,
+	fetchHistory,
+	fetchMainPage,
+	isRedirect,
+	listPages,
+	type SourcePage,
+	wikitextToMarkdown,
+} from "./lib/mediawiki";
+
+const HELP = `Imports the pages of a MediaWiki site (such as a Miraheze wiki) with every revision.
+
+  bun run import-miraheze <site url> [options]
+
+  --data <dir>        data directory of this server (default: $DATA_DIR or ./data)
+  --namespaces 0,2    namespaces to import (default: 0, the main pages)
+  --users <file>      JSON {"SourceName": "<discord id>"} to attribute a source editor's
+                      revisions to an existing user of this map
+  --only <title>      import just this page (repeatable)
+  --raw               keep the wikitext instead of converting it to Markdown (no pandoc needed)
+  --home              make the site's main page the front page (default: only when none is set)
+  --purge             delete everything earlier imports of this site added, then stop
+  --reimport          purge, then import again
+  --dry-run           fetch and check everything, write nothing
+
+Every imported revision is marked with its source ("miraheze:<host>"), so --purge removes
+exactly those: pages left empty are deleted, pages that were edited here keep their own
+revisions, and the placeholder users go too. Revisions keep their time, comment and author. Editors that are not in --users become
+placeholder users named after them ("miraheze:<host>:<name>" is their id, so a second run
+finds them again). A rerun skips revisions that are already there and adds newer ones.
+Pages whose latest revision is a redirect, and titles already taken by another page, are skipped.
+Stop the server or let it be: the import is one transaction per page, but running servers
+will not announce the new pages live until they are reloaded.`;
+
+export type ImportReport = {
+	purged?: ReturnType<typeof purgeImport>;
+	pages: number;
+	revisions: number;
+	skipped: string[];
+};
+
+type Options = {
+	dataDir: string;
+	site: string;
+	namespaces: number[];
+	only: string[];
+	userMap: Record<string, string>;
+	raw: boolean;
+	dryRun: boolean;
+	/** Make the site's main page the front page even when one is set. */
+	home?: boolean;
+	purge?: boolean;
+	reimport?: boolean;
+	log?: (line: string) => void;
+};
+
+export type Source = {
+	listPages(namespace: number): Promise<string[]>;
+	history(title: string, namespace: number): Promise<SourcePage>;
+	mainPage?(): Promise<string | null>;
+	convert(wikitext: string): Promise<string>;
+};
+
+export function liveSource(site: string): Source {
+	const api = apiUrl(site);
+	return {
+		listPages: (ns) => listPages(api, ns),
+		history: (title, ns) => fetchHistory(api, title, ns),
+		mainPage: () => fetchMainPage(api),
+		convert: wikitextToMarkdown,
+	};
+}
+
+export async function importWiki(
+	opts: Options,
+	source: Source,
+): Promise<ImportReport> {
+	const log = opts.log ?? (() => {});
+	let dbFile = paths.dbFile(opts.dataDir);
+	if (!existsSync(dbFile)) throw new Error(`no database at ${dbFile}`);
+	if (opts.dryRun) {
+		// Try it on a copy, so nothing real is written.
+		const copy = join(mkdtempSync(join(tmpdir(), "import-dry-")), "db.sqlite");
+		const src = new Database(dbFile, { readonly: true });
+		src.run(`VACUUM INTO '${copy.replaceAll("'", "''")}'`);
+		src.close();
+		dbFile = copy;
+	}
+	const db = createDb(dbFile);
+	const host = new URL(opts.site).hostname;
+	const importSource = `miraheze:${host}`;
+	const prefix = `${importSource}:`;
+	const report: ImportReport = { pages: 0, revisions: 0, skipped: [] };
+	const convert = opts.raw ? async (s: string) => s : source.convert;
+
+	try {
+		runMigrations(db);
+		if (opts.purge || opts.reimport) {
+			report.purged = purgeImport(db, importSource);
+			log(
+				`purged ${report.purged.revisions} revisions, ${report.purged.pagesDeleted} pages, ${report.purged.users} users`,
+			);
+			if (opts.purge) return report;
+		}
+		const titles: { title: string; ns: number }[] = [];
+		if (opts.only.length > 0)
+			for (const title of opts.only) titles.push({ title, ns: 0 });
+		else
+			for (const ns of opts.namespaces)
+				for (const title of await source.listPages(ns))
+					titles.push({ title, ns });
+		log(`${titles.length} pages to read`);
+
+		const authorFor = new Map<string, string>();
+		const resolveAuthor = (name: string | null, at: number): string => {
+			const shown = name ?? "Hidden user";
+			const known = authorFor.get(shown);
+			if (known) return known;
+			const mapped = name ? opts.userMap[name] : undefined;
+			let id: string;
+			if (mapped) {
+				const exists = db.$client
+					.query("SELECT 1 FROM users WHERE id = ?")
+					.get(mapped);
+				if (!exists)
+					throw new Error(`--users: ${name} → ${mapped} is not a user here`);
+				id = mapped;
+			} else {
+				id = `${prefix}${shown}`;
+				db.$client
+					.query(
+						"INSERT OR IGNORE INTO users (id, username, created_at, last_login_at) VALUES (?, ?, ?, ?)",
+					)
+					.run(id, shown, at, at);
+			}
+			authorFor.set(shown, id);
+			return id;
+		};
+
+		for (const { title: sourceTitle, ns } of titles) {
+			const page = await source.history(sourceTitle, ns);
+			const title = convertTitle(page.title);
+			const revs = page.revisions.filter((r) => r.body !== null);
+			const last = revs.at(-1);
+			if (!last || isRedirect(last.body ?? "")) {
+				report.skipped.push(`${page.title}: redirect or no readable text`);
+				continue;
+			}
+
+			const prepared: {
+				at: number;
+				author: string;
+				comment: string;
+				body: string;
+			}[] = [];
+			for (const r of revs) {
+				const at = new Date(r.timestamp).toISOString();
+				let body: string;
+				try {
+					body = await convert(r.body ?? "");
+				} catch (err) {
+					// Keep the text rather than lose the revision: the wikitext in a code block.
+					const text = r.body ?? "";
+					const fence = "`".repeat(
+						Math.max(
+							3,
+							...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1),
+						),
+					);
+					body = `${fence}\n${text}\n${fence}`;
+					const why = err instanceof Error ? err.message.split("\n")[0] : err;
+					report.skipped.push(
+						`${page.title} @ ${at}: could not convert, kept as wikitext (${why})`,
+					);
+				}
+				if (body.length > MAX_PAGE_BODY) {
+					report.skipped.push(
+						`${page.title} @ ${at}: longer than ${MAX_PAGE_BODY} characters`,
+					);
+					continue;
+				}
+				prepared.push({
+					at: r.timestamp,
+					author: resolveAuthor(r.user, r.timestamp),
+					comment: r.comment.slice(0, MAX_COMMENT),
+					body,
+				});
+			}
+			if (prepared.length === 0) continue;
+
+			const outcome = db.transaction((tx) => {
+				// Revisions of an earlier run are told apart by title, time and author.
+				const first = prepared[0] as (typeof prepared)[number];
+				const known = db.$client
+					.query<{ page_id: number }, [number, string, string]>(
+						"SELECT page_id FROM page_revisions WHERE created_at = ? AND author_id = ? AND title = ?",
+					)
+					.get(first.at, first.author, title);
+				const have = new Set<number>();
+				if (known)
+					for (const r of db.$client
+						.query<{ created_at: number }, [number]>(
+							"SELECT created_at FROM page_revisions WHERE page_id = ?",
+						)
+						.all(known.page_id))
+						have.add(r.created_at);
+
+				let pageId = known?.page_id ?? null;
+				let added = 0;
+				for (const r of prepared) {
+					if (have.has(r.at)) continue;
+					const content = {
+						title,
+						body: r.body,
+						comment: r.comment,
+						createdAt: r.at,
+						importSource,
+					};
+					const result =
+						pageId === null
+							? createPage(tx, r.author, content)
+							: insertPageRevision(tx, pageId, r.author, content);
+					if (!result.ok) {
+						if (pageId === null && added === 0) {
+							const why =
+								result.status === 409
+									? "the title is taken"
+									: result.issues.map((i) => i.message).join(" ");
+							return { error: why };
+						}
+						report.skipped.push(
+							`${page.title} @ ${new Date(r.at).toISOString()}: ${
+								result.status === 409
+									? "the title is taken"
+									: result.issues.map((i) => i.message).join(" ")
+							}`,
+						);
+						continue;
+					}
+					pageId = result.pageId;
+					added++;
+				}
+				return { added };
+			});
+			if ("error" in outcome) {
+				report.skipped.push(`${page.title}: ${outcome.error}`);
+				continue;
+			}
+			if (outcome.added > 0) {
+				report.pages++;
+				report.revisions += outcome.added;
+				log(`${page.title}: ${outcome.added} revisions`);
+			}
+		}
+
+		const main = await source.mainPage?.();
+		if (main) {
+			const row = db.$client
+				.query<{ page_id: number }, [string]>(
+					"SELECT page_id FROM page_current WHERE slug_key = ? AND deleted = 0",
+				)
+				.get(slugKey(slugOf(normalizeTitle(convertTitle(main)))));
+			const current = db.$client
+				.query<{ home_page_id: number | null }, []>(
+					"SELECT home_page_id FROM map_info",
+				)
+				.get();
+			if (row && current && (opts.home || current.home_page_id === null)) {
+				db.$client.run("UPDATE map_info SET home_page_id = ?", [row.page_id]);
+				log(`front page: ${main}`);
+			}
+		}
+	} finally {
+		db.$client.close();
+	}
+	return report;
+}
+
+if (import.meta.main) {
+	const { values, positionals } = parseArgs({
+		args: Bun.argv.slice(2),
+		allowPositionals: true,
+		options: {
+			data: { type: "string", default: process.env.DATA_DIR ?? "./data" },
+			namespaces: { type: "string", default: "0" },
+			users: { type: "string" },
+			only: { type: "string", multiple: true },
+			raw: { type: "boolean", default: false },
+			home: { type: "boolean", default: false },
+			purge: { type: "boolean", default: false },
+			reimport: { type: "boolean", default: false },
+			"dry-run": { type: "boolean", default: false },
+			help: { type: "boolean", short: "h", default: false },
+		},
+	});
+	const site = positionals[0];
+	if (values.help || !site) {
+		console.log(HELP);
+		process.exit(values.help ? 0 : 2);
+	}
+	try {
+		const namespaces = (values.namespaces as string)
+			.split(",")
+			.map((n) => Number(n.trim()));
+		if (namespaces.some((n) => !Number.isInteger(n) || n < 0))
+			throw new Error("--namespaces must be a comma list of numbers");
+		const userMap = values.users
+			? (JSON.parse(readFileSync(values.users, "utf8")) as Record<
+					string,
+					string
+				>)
+			: {};
+		const report = await importWiki(
+			{
+				dataDir: values.data as string,
+				site,
+				namespaces,
+				only: values.only ?? [],
+				userMap,
+				raw: values.raw as boolean,
+				dryRun: values["dry-run"] as boolean,
+				home: values.home as boolean,
+				purge: values.purge as boolean,
+				reimport: values.reimport as boolean,
+				log: console.log,
+			},
+			liveSource(site),
+		);
+		if (values.purge) process.exit(0);
+		console.log(
+			`${values["dry-run"] ? "would import" : "imported"} ${report.revisions} revisions of ${report.pages} pages`,
+		);
+		for (const s of report.skipped) console.warn(`skipped ${s}`);
+	} catch (err) {
+		console.error(err instanceof Error ? err.message : err);
+		process.exit(1);
+	}
+}

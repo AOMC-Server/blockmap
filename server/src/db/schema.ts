@@ -436,8 +436,11 @@ export const pageRevisions = sqliteTable(
 		/** Markdown, with an optional front matter block of properties. */
 		body: text("body").notNull(),
 		comment: text("comment").notNull().default(""),
+		/** Where an imported revision came from (e.g. `miraheze:wiki.example.org`); null for edits made here. */
+		importSource: text("import_source"),
 	},
 	(t) => [
+		index("page_revisions_import").on(t.importSource),
 		index("page_revisions_page").on(t.pageId, t.createdAt),
 		index("page_revisions_author").on(t.authorId),
 	],
