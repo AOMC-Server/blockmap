@@ -1531,7 +1531,8 @@ span.wiki-directive-error {
 /* In the editor's preview: the button that opens the table editor stays in view over a long table. */
 .wiki-markup .wiki-table-tools {
 	position: sticky;
-	top: 0;
+	/* Below the toolbar where it covers the top of the preview (set by the editor). */
+	top: var(--covered, 0px);
 	z-index: 1;
 	margin: 0 0 4px;
 }

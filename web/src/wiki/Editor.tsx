@@ -617,9 +617,10 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		};
 	}, []);
 
+	const previewPane = useRef<HTMLElement>(null);
+
 	// Side by side, each pane follows the other: every block and table row of the preview is lined
 	// up with where it starts in the text.
-	const previewPane = useRef<HTMLElement>(null);
 	const anchors = useRef<Anchor[]>([]);
 	// The scroll this code made, so that the pane it moved does not move the other back.
 	const moved = useRef<{ pane: Element; top: number } | null>(null);
@@ -641,13 +642,16 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 							source: a.preview,
 							preview: a.source,
 						}));
+			// Lined up at the top of what shows: the toolbar may cover the top of both.
+			const covered =
+				Number.parseFloat(pane.style.getPropertyValue("--covered")) || 0;
 			const top = Math.round(
 				syncedScroll(
-					source.scrollTop,
+					source.scrollTop + covered,
 					pairs,
-					source.scrollHeight - source.clientHeight,
-					target.scrollHeight - target.clientHeight,
-				),
+					source.scrollHeight - source.clientHeight + covered,
+					target.scrollHeight - target.clientHeight + covered,
+				) - covered,
 			);
 			if (Math.abs(target.scrollTop - top) < 1) return;
 			moved.current = { pane: target, top };
@@ -691,6 +695,31 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 			added.disconnect();
 		};
 	}, [previewParsed, shown, follow]);
+
+	// When the page is scrolled past the top of the panes, the stuck toolbar covers their top: what
+	// sticks in the preview (Edit table) goes below it.
+	useEffect(() => {
+		const pane = previewPane.current;
+		if (!pane || shown === "write") return;
+		const update = () => {
+			const bar = document
+				.querySelector(".editor-bar")
+				?.getBoundingClientRect();
+			const covered = bar
+				? Math.max(0, Math.round(bar.bottom - pane.getBoundingClientRect().top))
+				: 0;
+			if (pane.style.getPropertyValue("--covered") === `${covered}px`) return;
+			pane.style.setProperty("--covered", `${covered}px`);
+			follow("source");
+		};
+		update();
+		window.addEventListener("scroll", update, { passive: true });
+		window.addEventListener("resize", update);
+		return () => {
+			window.removeEventListener("scroll", update);
+			window.removeEventListener("resize", update);
+		};
+	}, [shown, follow]);
 	const [caret, setCaret] = useState(-1);
 	useEffect(() => {
 		const track = () => {
