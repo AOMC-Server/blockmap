@@ -102,3 +102,21 @@ describe("findTables", () => {
 		expect(found[1]?.table.caption).toBe("B");
 	});
 });
+
+describe("footnotes in a table", () => {
+	test("a reference in a cell is a reference, its note is the page's", () => {
+		const tree = parseBody(
+			":::table\n| Items[^1]\n:::\n\n[^1]: the note\n",
+		).tree;
+		const cell = (
+			tree.children[0] as never as {
+				children: { children: { children: { type: string }[] }[] }[];
+			}
+		).children[0]?.children[0];
+		expect(cell?.children.map((c) => c.type)).toEqual(["paragraph"]);
+		expect(JSON.stringify(tree)).toContain('"footnoteReference"');
+		expect(JSON.stringify(tree)).not.toContain(
+			'"footnoteDefinition","position"',
+		);
+	});
+});

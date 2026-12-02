@@ -365,7 +365,16 @@ function containerParts(source: string, node: RootContent) {
 	return { first, body: lines.slice(1, closed ? -1 : undefined).join("\n") };
 }
 
-function tableTransform(parent: Parent, source: string, depth: number) {
+/**
+ * `footnotes` are the page's footnote definitions as source: a cell is parsed on its own, so a
+ * reference in it needs them to be a reference at all.
+ */
+function tableTransform(
+	parent: Parent,
+	source: string,
+	depth: number,
+	footnotes: string,
+) {
 	const children = parent.children as RootContent[];
 	for (let i = 0; i < children.length; i++) {
 		const child = children[i] as RootContent;
@@ -393,12 +402,15 @@ function tableTransform(parent: Parent, source: string, depth: number) {
 					children: row.map(({ body: text, ...cell }) => ({
 						type: "wikiTableCell",
 						...cell,
-						children: parseTree(text, depth + 1).children,
+						children: parseTree(
+							footnotes === "" ? text : `${text}\n\n${footnotes}`,
+							depth + 1,
+						).children.filter((c) => c.type !== "footnoteDefinition"),
 					})),
 				})),
 			} as WikiTable;
 		} else if ("children" in child) {
-			tableTransform(child, source, depth);
+			tableTransform(child, source, depth, footnotes);
 		}
 	}
 }
@@ -415,7 +427,14 @@ function parseTree(source: string, depth = 0): Root {
 	literalProse(tree, source);
 	pictureAttributes(tree);
 	linkify(tree);
-	tableTransform(tree, source, depth);
+	const footnotes =
+		depth > 0
+			? ""
+			: tree.children
+					.filter((c) => c.type === "footnoteDefinition")
+					.map((c) => slice(source, c))
+					.join("\n\n");
+	tableTransform(tree, source, depth, footnotes);
 	return tree;
 }
 
