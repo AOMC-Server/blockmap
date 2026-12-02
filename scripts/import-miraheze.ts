@@ -27,6 +27,7 @@ import {
 	infoboxPlayer,
 	isRedirect,
 	listPages,
+	PandocMissing,
 	type SourcePage,
 	wikitextToMarkdown,
 } from "./lib/mediawiki";
@@ -199,6 +200,7 @@ export async function importWiki(
 				try {
 					body = await convert(r.body ?? "");
 				} catch (err) {
+					if (err instanceof PandocMissing) throw err;
 					// Keep the text rather than lose the revision: the wikitext in a code block.
 					const text = r.body ?? "";
 					const fence = "`".repeat(
@@ -369,11 +371,32 @@ export async function importWiki(
 				report.skipped.push(`${title} → ${name}: ${moved.error}`);
 				continue;
 			}
-			if (moved.save)
+			if (moved.save) {
+				// The rename is not an edit by anyone: it takes the author and time of the last real
+				// revision, so "last edited by" keeps naming who wrote the page.
+				const last = db.$client
+					.query<{ author_id: string; created_at: number }, [number, number]>(
+						"SELECT author_id, created_at FROM page_revisions WHERE page_id = ? AND id < ? ORDER BY id DESC LIMIT 1",
+					)
+					.get(moved.save.pageId, moved.save.revision.id);
 				db.$client.run(
-					"UPDATE page_revisions SET import_source = ? WHERE id = ?",
-					[importSource, moved.save.revision.id],
+					"UPDATE page_revisions SET import_source = ?, author_id = COALESCE(?, author_id), created_at = COALESCE(?, created_at) WHERE id = ?",
+					[
+						importSource,
+						last?.author_id ?? null,
+						last ? last.created_at + 1 : null,
+						moved.save.revision.id,
+					],
 				);
+				db.$client.run(
+					"UPDATE page_current SET author_id = COALESCE(?, author_id), updated_at = COALESCE(?, updated_at) WHERE page_id = ?",
+					[
+						last?.author_id ?? null,
+						last ? last.created_at + 1 : null,
+						moved.save.pageId,
+					],
+				);
+			}
 			log(`${title} is now ${row.name}'s player page`);
 		}
 
@@ -436,6 +459,7 @@ if (import.meta.main) {
 					string
 				>)
 			: {};
+		if (!values.raw && !Bun.which("pandoc")) throw new PandocMissing();
 		const report = await importWiki(
 			{
 				dataDir: values.data as string,

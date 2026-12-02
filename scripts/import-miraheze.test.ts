@@ -3,12 +3,16 @@ import { createDb, runMigrations } from "../server/src/db/client";
 import { insertPageRevision } from "../server/src/pages";
 import * as paths from "../server/src/paths";
 import { cleanupTempDirs, makeTempDir } from "../server/test/helpers";
+import { parseBody } from "../shared/src/wiki";
 import { importWiki, type Source } from "./import-miraheze";
 import {
 	convertTitle,
+	extractPieces,
 	finishMarkdown,
 	infoboxPlayer,
 	isRedirect,
+	restorePieces,
+	wikitextToMarkdown,
 } from "./lib/mediawiki";
 
 afterAll(cleanupTempDirs);
@@ -234,5 +238,36 @@ describe("mediawiki conversion helpers", () => {
 		).toBe(
 			"See [[Deep mine|the mine]], [[Spawn]], [[Spawn#Big one|sec]] *[image: pic]*",
 		);
+	});
+
+	test("tables and templates are held back, then put back as spoilers or inline code", () => {
+		const { text, pieces } = extractPieces(
+			"{{Infobox x|a={{y}}}}\nHi {{Coord|1}} there{{clear}}\n{|\n| a\n|}\n<noinclude>keep</noinclude>",
+		);
+		expect(pieces.map((p) => [p.kind, p.source])).toEqual([
+			["template", "{{Infobox x|a={{y}}}}"],
+			["template", "{{Coord|1}}"],
+			["table", "{|\n| a\n|}"],
+		]);
+		expect(text).not.toContain("{{");
+		const md = restorePieces(text.replaceAll("\n\n", "\n\n"), pieces);
+		expect(md).toContain(':::spoiler{title="Template: Infobox x"}');
+		expect(md).toContain("`{{Coord|1}}`");
+		expect(md).toContain(':::spoiler{title="Table (wikitext)"}');
+		expect(md).toContain("keep");
+		const parsed = parseBody(md);
+		expect(parsed.directiveCount).toBe(2);
+	});
+
+	test("converts a page with pandoc, keeping what it cannot convert", async () => {
+		if (!Bun.which("pandoc")) return;
+		const md = await wikitextToMarkdown(
+			"{{Infobox x|a=1}}\n== H ==\n{|\n! A !! B\n|-\n| 1 || 2\n|}\n{|\n|-\n| rowspan=2 | 1\n|-\n| 2\n|}",
+		);
+		expect(md).toContain("## H");
+		expect(md).toContain("| A   | B   |");
+		expect(md).toContain("rowspan=2");
+		expect(md).toContain("{{Infobox x|a=1}}");
+		expect(parseBody(md).directiveCount).toBe(2);
 	});
 });

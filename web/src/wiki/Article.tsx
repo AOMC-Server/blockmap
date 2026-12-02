@@ -1,9 +1,14 @@
 import { Empty, ErrorBox, Loading } from "@aomc-server/block-ui";
 import { formatTime } from "@aomc-server/block-ui/format";
 import { useAsync } from "@aomc-server/block-ui/hooks";
-import { propertyValues, slugOf, titleOfSlug } from "@blockmap/shared/wiki";
+import {
+	isPlayerTitle,
+	propertyValues,
+	slugOf,
+	titleOfSlug,
+} from "@blockmap/shared/wiki";
 import type { WikiPage, WikiRevision } from "@blockmap/shared/wikiApi";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { api, attempt, loginUrl, showNotice } from "../api";
 import { readOnly, user } from "../state";
 import { AppLink } from "./AppLink";
@@ -41,6 +46,18 @@ export function ArticleRoute(props: {
 		true,
 	);
 	useScrollToHash(data !== null);
+
+	// An old title can lead to a player's page: show it as the player's page, with their card.
+	const toPlayer =
+		!player &&
+		data?.found === true &&
+		!data.page.deleted &&
+		isPlayerTitle(data.page.slug)
+			? data.page.slug
+			: null;
+	useEffect(() => {
+		if (toPlayer) goto(pageHref(toPlayer), true);
+	}, [toPlayer]);
 
 	// A player's page is titled with their name as it is written: the address of an older page
 	// starts with a capital whatever the name does.
