@@ -882,18 +882,10 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 									onChange={setView}
 									small
 								/>
-								<a
-									class="editor-help-link"
-									href="/wiki/Special:Help#formatting"
-									target="_blank"
-									rel="noopener"
-									title="Formatting help (opens in a new tab)"
-								>
-									Help
-								</a>
+								<span class="editor-bar-sep" aria-hidden="true" />
 								<button
 									type="button"
-									class="editor-width-toggle"
+									class="btn small editor-tool editor-tool-text editor-width-toggle"
 									aria-pressed={editorFullWidth.value}
 									title={
 										editorFullWidth.value
@@ -904,6 +896,15 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 								>
 									{editorFullWidth.value ? "Narrower" : "Wider"}
 								</button>
+								<a
+									class="btn small editor-tool editor-tool-text"
+									href="/wiki/Special:Help#formatting"
+									target="_blank"
+									rel="noopener"
+									title="Formatting help (opens in a new tab)"
+								>
+									Help
+								</a>
 							</div>
 						</div>
 

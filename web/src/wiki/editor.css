@@ -91,8 +91,9 @@
 }
 
 .editor-toolbar-group + .editor-toolbar-group {
-	padding-left: 4px;
-	border-left: 1px solid var(--s3);
+	margin-left: 4px;
+	padding-left: 8px;
+	border-left: 1px solid var(--line);
 }
 
 /* The buttons of the bar are flat: the bar is the surface, a button shows when pointed at. */
@@ -231,8 +232,9 @@
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 6px 12px;
-	padding: 5px 6px;
+	gap: 4px 12px;
+	min-height: 42px;
+	padding: 4px 6px;
 	background: var(--s2);
 	border-bottom: var(--bw) solid var(--line);
 	border-radius: var(--radius-sm) var(--radius-sm) 0 0;
@@ -247,41 +249,38 @@
 .editor-bar-end {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 4px;
 	margin-left: auto;
 }
 
-.editor-bar-end .segmented-set {
+/* The view switch is as tall as the tools beside it. */
+.page-root .editor-bar .segmented-set {
 	margin: 0;
 }
 
-.editor-bar-end .segmented {
+.page-root .editor-bar .segmented {
+	gap: 2px;
 	padding: 2px;
 }
 
-.editor-help-link {
-	padding: 0 6px;
+.page-root .editor-bar .segmented .btn {
+	min-height: 26px;
+	padding: 0 10px;
 	font-size: 13px;
-	font-weight: 600;
 }
 
-/* Wider / Narrower: a quiet switch beside Help, only where the window is wider than the column. */
-.editor-width-toggle {
-	padding: 0 6px;
-	font: inherit;
-	font-size: 13px;
-	font-weight: 600;
-	color: var(--muted);
-	background: none;
-	border: 0;
-	cursor: pointer;
+.page-root .editor-bar .segmented .btn:active {
+	padding: 0 10px;
 }
 
-.editor-width-toggle:hover {
-	color: var(--text);
-	text-decoration: underline;
+.editor-bar-sep {
+	width: 1px;
+	height: 20px;
+	margin: 0 4px;
+	background: var(--line);
 }
 
+/* Wider / Narrower: only where the window is wider than the column. */
 @media (max-width: 1400px) {
 	.editor-width-toggle {
 		display: none;
