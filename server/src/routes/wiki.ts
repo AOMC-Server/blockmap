@@ -26,7 +26,7 @@ import {
 	wikiRecentQuerySchema,
 } from "@blockmap/shared/wikiApi";
 import { parsePageFilter } from "@blockmap/shared/wikiFilter";
-import { and, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { announcePage, announceWiki } from "../announce";
 import { requireUser, userOf } from "../auth/session";
@@ -191,7 +191,7 @@ function listRevisions(
 		SELECT r.id AS id, r.page_id AS pageId, r.title AS title, r.comment AS comment,
 			r.deleted AS deleted, r.created_at AS createdAt, r.author_id AS authorId,
 			u.username AS username, u.avatar_url AS avatarUrl, length(r.body) AS size,
-			(SELECT length(p.body) FROM page_revisions p WHERE p.page_id = r.page_id AND p.id < r.id ORDER BY p.id DESC LIMIT 1) AS prevSize,
+			(SELECT length(p.body) FROM page_revisions p WHERE p.page_id = r.page_id AND (p.created_at, p.id) < (r.created_at, r.id) ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS prevSize,
 			pc.slug AS currentSlug
 		FROM page_revisions r
 			JOIN users u ON u.id = r.author_id
@@ -585,7 +585,7 @@ export const wikiRoutes = new Hono<AppEnv>()
 							eq(pageRevisions.deleted, false),
 						),
 					)
-					.orderBy(desc(pageRevisions.id))
+					.orderBy(desc(pageRevisions.createdAt), desc(pageRevisions.id))
 					.limit(1)
 					.get();
 				if (!last) return null;
@@ -704,6 +704,7 @@ export const wikiRoutes = new Hono<AppEnv>()
 				.from(pageRevisions)
 				.where(eq(pageRevisions.id, id))
 				.get();
+			// Neighbours in the order the revisions were made (imported ones may be older than their ids say).
 			const neighbour = (older: boolean) =>
 				db
 					.select({ id: pageRevisions.id })
@@ -712,11 +713,15 @@ export const wikiRoutes = new Hono<AppEnv>()
 						and(
 							eq(pageRevisions.pageId, row.pageId),
 							older
-								? lt(pageRevisions.id, id)
-								: sql`${pageRevisions.id} > ${id}`,
+								? sql`(${pageRevisions.createdAt}, ${pageRevisions.id}) < (${row.createdAt}, ${id})`
+								: sql`(${pageRevisions.createdAt}, ${pageRevisions.id}) > (${row.createdAt}, ${id})`,
 						),
 					)
-					.orderBy(older ? desc(pageRevisions.id) : pageRevisions.id)
+					.orderBy(
+						...(older
+							? [desc(pageRevisions.createdAt), desc(pageRevisions.id)]
+							: [asc(pageRevisions.createdAt), asc(pageRevisions.id)]),
+					)
 					.limit(1)
 					.get()?.id ?? null;
 			const body: WikiRevision = {

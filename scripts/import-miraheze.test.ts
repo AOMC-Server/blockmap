@@ -272,7 +272,7 @@ describe("pictures", () => {
 });
 
 describe("purging an import", () => {
-	test("removes imported revisions, keeps native edits, and re-imports cleanly", async () => {
+	test("a reimport puts the history back under edits made here; a purge keeps only those edits", async () => {
 		const dir = setup();
 		await importWiki(opts(dir), source);
 		const db = createDb(paths.dbFile(dir));
@@ -284,6 +284,43 @@ describe("purging an import", () => {
 		expect(native.ok).toBe(true);
 		db.$client.close();
 
+		const again = await importWiki({ ...opts(dir), reimport: true }, source);
+		// "Iron farm" was edited here: its history comes back under that edit, which stays current.
+		expect(again.revisions).toBe(4);
+		expect(again.skipped).toEqual(["Old: redirect or no readable text"]);
+		const db2 = createDb(paths.dbFile(dir));
+		const pageId = getPageId(db2, "Iron farm");
+		expect(pageId).toBe(native.ok ? native.pageId : -1);
+		const history = db2.$client
+			.query<{ body: string; import_source: string | null }, [number]>(
+				"SELECT body, import_source FROM page_revisions WHERE page_id = ? ORDER BY created_at, id",
+			)
+			.all(pageId);
+		expect(history.map((r) => [r.body, r.import_source !== null])).toEqual([
+			["one", true],
+			["two", true],
+			["mine", false],
+		]);
+		const current = db2.$client
+			.query<{ body: string; created_by: string }, [number]>(
+				"SELECT r.body, c.created_by FROM page_current c JOIN page_revisions r ON r.id = c.revision_id WHERE c.page_id = ?",
+			)
+			.get(pageId);
+		expect(current).toEqual({ body: "mine", created_by: "123" });
+		db2.$client.close();
+
+		// And again: nothing is doubled.
+		const third = await importWiki({ ...opts(dir), reimport: true }, source);
+		expect(third.revisions).toBe(4);
+		const db3 = createDb(paths.dbFile(dir));
+		expect(
+			db3.$client
+				.query("SELECT 1 FROM page_revisions WHERE page_id = ?")
+				.all(pageId).length,
+		).toBe(3);
+		db3.$client.close();
+
+		// A purge on its own keeps the edit made here, and only that.
 		const purged = await importWiki({ ...opts(dir), purge: true }, source);
 		expect(purged.purged).toMatchObject({
 			revisions: 4,
@@ -299,10 +336,6 @@ describe("purging an import", () => {
 			.all();
 		expect(rows.map((r) => r.body)).toEqual(["mine"]);
 		after.$client.close();
-
-		const again = await importWiki({ ...opts(dir), reimport: true }, source);
-		// "Iron farm" now has a page of its own here, so only the other page comes back.
-		expect(again.revisions).toBe(2);
 	});
 });
 

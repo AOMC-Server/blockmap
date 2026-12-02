@@ -9,6 +9,7 @@ import {
 	createPage,
 	insertPageRevision,
 	purgeImport,
+	rebuildPageIndex,
 } from "../server/src/pages";
 import * as paths from "../server/src/paths";
 import { movePageToPlayer } from "../server/src/players";
@@ -66,6 +67,8 @@ exactly those (and the pictures, kept in the file library's Wiki/<host> folder):
 revisions, and the placeholder users go too. Revisions keep their time, comment and author. Editors that are not in --users become
 placeholder users named after them ("miraheze:<host>:<name>" is their id, so a second run
 finds them again). A rerun skips revisions that are already there and adds newer ones.
+Pages edited here keep those edits through --purge and --reimport: the reimport puts the
+page's history back underneath them, and the edits stay the latest version.
 Pages whose latest revision is a redirect, and titles already taken by another page, are skipped.
 Stop the server or let it be: the import is one transaction per page, but running servers
 will not announce the new pages live until they are reloaded.`;
@@ -156,6 +159,10 @@ export async function importWiki(
 		? async (s: string, _o?: ConvertOptions) => s
 		: source.convert;
 
+	// Pages a purge kept because they were edited here, by the title they were imported under:
+	// the import puts their history back under those edits.
+	const keptPages = new Map<string, number>();
+
 	try {
 		runMigrations(db);
 		if (opts.purge || opts.reimport) {
@@ -166,6 +173,7 @@ export async function importWiki(
 				`purged ${report.purged.revisions} revisions, ${report.purged.pagesDeleted} pages, ${files} pictures, ${report.purged.users} users`,
 			);
 			if (opts.purge) return report;
+			for (const k of report.purged.kept) keptPages.set(k.title, k.pageId);
 		}
 		const titles: { title: string; ns: number }[] = [];
 		if (opts.only.length > 0)
@@ -300,7 +308,9 @@ export async function importWiki(
 						.all(known.page_id))
 						have.add(r.created_at);
 
-				let pageId = known?.page_id ?? null;
+				let pageId =
+					known?.page_id ?? keptPages.get(normalizeTitle(title)) ?? null;
+				keptPages.delete(normalizeTitle(title));
 				let added = 0;
 				for (const r of prepared) {
 					if (have.has(r.at)) continue;
@@ -453,6 +463,9 @@ export async function importWiki(
 			}
 			log(`${title} is now ${row.name}'s player page`);
 		}
+
+		// What each page shows now: the latest revision by time, which may be an edit made here.
+		rebuildPageIndex(db);
 
 		const main = await source.mainPage?.();
 		if (main) {

@@ -245,6 +245,16 @@ function write(
 		})
 		.returning()
 		.get();
+	// A revision dated before the page's latest (an imported one) goes into its history; the page
+	// stays as it is.
+	if (before && revision.createdAt < before.updatedAt)
+		return {
+			ok: true,
+			pageId,
+			revision,
+			slug: before.slug,
+			previousSlug: null,
+		};
 	applyRedirects(
 		db,
 		pageId,
@@ -342,7 +352,8 @@ export function rebuildPageIndex(db: Db) {
 				title: pageRevisions.title,
 			})
 			.from(pageRevisions)
-			.orderBy(asc(pageRevisions.id))
+			// In the order they were made: imported revisions can be older than ones made here.
+			.orderBy(asc(pageRevisions.createdAt), asc(pageRevisions.id))
 			.all();
 		const state = new Map<
 			number,
@@ -739,6 +750,8 @@ export type PurgeReport = {
 	revisions: number;
 	pagesDeleted: number;
 	pagesKept: number;
+	/** The pages kept, with the title of their first imported revision. */
+	kept: { pageId: number; title: string }[];
 	users: number;
 };
 
@@ -760,9 +773,19 @@ export function purgeImport(db: Db, source: string): PurgeReport {
 			revisions: 0,
 			pagesDeleted: 0,
 			pagesKept: 0,
+			kept: [],
 			users: 0,
 		};
 		if (touched.length === 0) return report;
+		const firstTitles = new Map(
+			tx
+				.all<{ pageId: number; title: string }>(sql`
+					SELECT page_id AS pageId, title FROM page_revisions r
+					WHERE import_source = ${source} AND NOT EXISTS (
+						SELECT 1 FROM page_revisions o WHERE o.page_id = r.page_id AND o.import_source = ${source}
+							AND (o.created_at, o.id) < (r.created_at, r.id))`)
+				.map((r) => [r.pageId, r.title]),
+		);
 
 		report.revisions = tx
 			.delete(pageRevisions)
@@ -778,8 +801,10 @@ export function purgeImport(db: Db, source: string): PurgeReport {
 				.where(eq(pageRevisions.pageId, pageId))
 				.limit(1)
 				.get();
-			if (left) report.pagesKept++;
-			else gone.push(pageId);
+			if (left) {
+				report.pagesKept++;
+				report.kept.push({ pageId, title: firstTitles.get(pageId) ?? "" });
+			} else gone.push(pageId);
 		}
 		for (const pageId of gone) {
 			for (const table of ["layers", "feature_revisions", "players"])

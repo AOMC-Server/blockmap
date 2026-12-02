@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { createDb, runMigrations } from "../server/src/db/client";
 import { users } from "../server/src/db/schema";
-import { createPage } from "../server/src/pages";
+import { createPage, insertPageRevision } from "../server/src/pages";
 import * as paths from "../server/src/paths";
 import { cleanupTempDirs, makeTempDir } from "../server/test/helpers";
 import { rebuildWikiIndex } from "./rebuild-wiki-index";
@@ -43,6 +43,53 @@ describe("wiki:reindex", () => {
 			.query<{ n: number }, []>("SELECT count(*) AS n FROM page_links")
 			.get();
 		expect(links?.n).toBe(1);
+		again.$client.close();
+	});
+
+	test("a revision dated before the page's latest goes into its history, and the page stays", () => {
+		const dir = makeTempDir();
+		const db = createDb(paths.dbFile(dir));
+		runMigrations(db);
+		db.insert(users)
+			.values({ id: "ann", username: "ann", lastLoginAt: Date.now() })
+			.run();
+		const made = db.transaction((tx) =>
+			createPage(tx, "ann", { title: "Farm", body: "new", comment: "" }),
+		);
+		if (!made.ok) throw new Error("not made");
+		const old = db.transaction((tx) =>
+			insertPageRevision(tx, made.pageId, "ann", {
+				title: "Old farm",
+				body: "old",
+				comment: "",
+				createdAt: 1000,
+			}),
+		);
+		expect(old.ok && old.slug).toBe("Farm");
+		const current = () =>
+			db.$client
+				.query<{ body: string; slug: string }, []>(
+					"SELECT r.body, c.slug FROM page_current c JOIN page_revisions r ON r.id = c.revision_id",
+				)
+				.get();
+		expect(current()).toEqual({ body: "new", slug: "Farm" });
+		db.$client.close();
+
+		rebuildWikiIndex(dir);
+		const again = createDb(paths.dbFile(dir));
+		expect(
+			again.$client
+				.query<{ body: string; slug: string }, []>(
+					"SELECT r.body, c.slug FROM page_current c JOIN page_revisions r ON r.id = c.revision_id",
+				)
+				.get(),
+		).toEqual({ body: "new", slug: "Farm" });
+		// Ordered by time, the page was renamed from its old title, which leads to it.
+		expect(
+			again.$client
+				.query<{ slug: string }, []>("SELECT slug FROM page_redirects")
+				.all(),
+		).toEqual([{ slug: "Old_farm" }]);
 		again.$client.close();
 	});
 
