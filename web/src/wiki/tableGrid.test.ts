@@ -22,7 +22,7 @@ describe("grid", () => {
 	test("spans make a rectangle and come back as they were", () => {
 		const grid = toGrid(parseTableBody(SRC));
 		expect(grid.map((r) => r.length)).toEqual([2, 2, 2]);
-		expect(toModel(grid)).toEqual(parseTableBody(SRC));
+		expect(toModel(grid).rows).toEqual(parseTableBody(SRC).rows);
 	});
 
 	test("merge joins the cells' text; split gives single cells back", () => {

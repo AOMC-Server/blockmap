@@ -39,7 +39,7 @@ describe("parseTableBody", () => {
 
 	test("writing and reading again gives the same table", () => {
 		const model = parseTableBody(SRC);
-		expect(parseTableBody(writeTableBody(model))).toEqual(model);
+		expect(parseTableBody(writeTableBody(model)).rows).toEqual(model.rows);
 	});
 });
 
@@ -77,7 +77,8 @@ describe("writeTable and findTable", () => {
 		expect(src.startsWith('::::table[Farms]{widths="40%,60%"}')).toBe(true);
 		const text = `Intro\n\n${src}\n\nAfter`;
 		const found = findTable(text, text.indexOf("hi"));
-		expect(found?.table).toEqual(block);
+		expect(found?.table.model.rows).toEqual(block.model.rows);
+		expect(found?.table.caption).toBe(block.caption);
 		expect(text.slice(found?.from, found?.to)).toBe(src);
 		expect(findTable(text, 2)).toBeNull();
 		expect(findTable(text, text.length)).toBeNull();
@@ -134,5 +135,18 @@ describe("parsing again after an edit", () => {
 		cells(before);
 		expect(cells(after)).toBe(fresh);
 		expect(cells(after)).toContain('"value":"c"');
+	});
+});
+
+describe("where rows start", () => {
+	test("each row's start in the page, for the editor to line the preview up by", () => {
+		const text = "Intro\n\n:::table\n! A\n|-\n| b\n| c\n|-\n| d\n:::\n";
+		const table = parseBody(text).tree.children[1] as never as {
+			children: { position: { start: { offset: number } } }[];
+		};
+		const starts = table.children.map(
+			(r) => text.slice(r.position.start.offset).split("\n")[0],
+		);
+		expect(starts).toEqual(["! A", "|-", "|-"]);
 	});
 });

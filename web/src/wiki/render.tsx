@@ -1,5 +1,10 @@
 import { DYE_HEX } from "@blockmap/shared/colors";
-import { type ComponentChildren, Fragment } from "preact";
+import {
+	type ComponentChildren,
+	cloneElement,
+	Fragment,
+	isValidElement,
+} from "preact";
 import type { DirectiveContext, MarkupContext } from "./context";
 import {
 	classifyLink,
@@ -23,7 +28,32 @@ export type RenderState = {
 	footnotes: Map<string, Footnote>;
 	/** Inline mode (summaries and popups) has no footnote list, so references are left out. */
 	inline: boolean;
+	/** Inside a table cell, whose positions are in the cell's own text, not the page's. */
+	inCell: number;
 };
+
+/** The blocks that say where they start in the text, with `markSource`. */
+const MARKED = new Set([
+	"paragraph",
+	"heading",
+	"code",
+	"blockquote",
+	"list",
+	"listItem",
+	"thematicBreak",
+	"table",
+	"wikiTable",
+	"leafDirective",
+	"containerDirective",
+	"footnoteDefinition",
+]);
+
+/** `data-src` for a node, with `markSource`: where it starts in the text. */
+function sourceMark(node: Nodes, state: RenderState): { "data-src"?: number } {
+	if (!state.ctx.markSource || state.inCell > 0) return {};
+	const offset = node.position?.start.offset;
+	return offset === undefined ? {} : { "data-src": offset };
+}
 
 const identifier = (id: string) => id.toLowerCase();
 
@@ -52,6 +82,7 @@ export function createState(
 		footnoteDefinitions,
 		footnotes: new Map(),
 		inline,
+		inCell: 0,
 	};
 	state.ctx = {
 		...context,
@@ -367,6 +398,15 @@ export function cellColours(bg: string | null) {
 	return { background: hex, color: dark ? "#fff" : "#111" };
 }
 
+function inCell<T>(state: RenderState, render: () => T): T {
+	state.inCell++;
+	try {
+		return render();
+	} finally {
+		state.inCell--;
+	}
+}
+
 function renderWikiTable(node: NodeOf<"wikiTable">, state: RenderState) {
 	// Leading rows made only of header cells are the table's head.
 	const headRows = node.children.findIndex((r) =>
@@ -374,7 +414,7 @@ function renderWikiTable(node: NodeOf<"wikiTable">, state: RenderState) {
 	);
 	const split = headRows < 0 ? node.children.length : headRows;
 	const row = (r: NodeOf<"wikiTableRow">) => (
-		<tr>
+		<tr {...sourceMark(r, state)}>
 			{r.children.map((c) => {
 				const Tag = c.header ? "th" : "td";
 				return (
@@ -387,7 +427,7 @@ function renderWikiTable(node: NodeOf<"wikiTable">, state: RenderState) {
 							verticalAlign: c.valign ?? undefined,
 						}}
 					>
-						{renderNodes(c.children, state)}
+						{inCell(state, () => renderNodes(c.children, state))}
 					</Tag>
 				);
 			})}
@@ -445,7 +485,9 @@ function renderTable(node: NodeOf<"table">, state: RenderState) {
 				{body.length > 0 && (
 					<tbody>
 						{body.map((row) => (
-							<tr>{row.children.map((c, i) => cell("td", c, i))}</tr>
+							<tr {...sourceMark(row, state)}>
+								{row.children.map((c, i) => cell("td", c, i))}
+							</tr>
 						))}
 					</tbody>
 				)}
@@ -535,6 +577,15 @@ export function renderNodes(
 }
 
 export function renderNode(node: Nodes, state: RenderState): ComponentChildren {
+	const out = renderOne(node, state);
+	if (!MARKED.has(node.type)) return out;
+	const mark = sourceMark(node, state);
+	return mark["data-src"] !== undefined && isValidElement(out)
+		? cloneElement(out, mark)
+		: out;
+}
+
+function renderOne(node: Nodes, state: RenderState): ComponentChildren {
 	switch (node.type) {
 		case "root":
 			return renderNodes(node.children, state);

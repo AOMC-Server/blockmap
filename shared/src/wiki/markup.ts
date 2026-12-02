@@ -420,13 +420,21 @@ function tableTransform(
 						.filter((w) => /^\d{1,3}(?:\.\d+)?%$/.test(w))
 				: [];
 			const model = parseTableBody(body);
+			const bodyStart = (child.position?.start.offset ?? 0) + first.length + 1;
+			// Where a row starts in the page (its line and column are not worked out).
+			const rowPosition = (r: number) => {
+				const offset = bodyStart + (model.starts?.[r] ?? 0);
+				const point = { line: 0, column: 0, offset };
+				return { start: point, end: point };
+			};
 			children[i] = {
 				type: "wikiTable",
 				caption,
 				widths: widths.length > 0 ? widths : null,
 				position: child.position,
-				children: model.rows.map((row) => ({
+				children: model.rows.map((row, r) => ({
 					type: "wikiTableRow",
+					position: rowPosition(r),
 					children: row.map(({ body: text, ...cell }) => ({
 						type: "wikiTableCell",
 						...cell,

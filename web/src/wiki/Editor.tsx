@@ -45,7 +45,6 @@ import { WikiFrame, WikiLink } from "./Frame";
 import { readFrontMatter } from "./frontMatter";
 import { altFromName, imageFiles, nameOf, uploadImage } from "./images";
 import { reloadWiki, wikiTick } from "./live";
-import type { Content as Node, Root } from "./mdast";
 import { PropertiesForm } from "./PropertiesForm";
 import { type DirectiveDefinition, directiveDefinitions } from "./registry";
 import { pageHref } from "./route";
@@ -618,46 +617,58 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 		};
 	}, []);
 
-	// Side by side, the preview follows the text: its headings and tables line up with theirs.
+	// Side by side, each pane follows the other: every block and table row of the preview is lined
+	// up with where it starts in the text.
 	const previewPane = useRef<HTMLElement>(null);
 	const anchors = useRef<Anchor[]>([]);
-	const follow = useCallback(() => {
-		const el = area.current;
-		const pane = previewPane.current;
-		if (!el || !pane || shown !== "split") return;
-		pane.scrollTop = syncedScroll(
-			el.scrollTop,
-			anchors.current,
-			el.scrollHeight - el.clientHeight,
-			pane.scrollHeight - pane.clientHeight,
-		);
-	}, [shown]);
+	// The scroll this code made, so that the pane it moved does not move the other back.
+	const moved = useRef<{ pane: Element; top: number } | null>(null);
+	const follow = useCallback(
+		(from: "source" | "preview") => {
+			const el = area.current;
+			const pane = previewPane.current;
+			if (!el || !pane || shown !== "split") return;
+			const [source, target] = from === "source" ? [el, pane] : [pane, el];
+			const last = moved.current;
+			if (last?.pane === source && Math.abs(source.scrollTop - last.top) < 2) {
+				moved.current = null;
+				return;
+			}
+			const pairs =
+				from === "source"
+					? anchors.current
+					: anchors.current.map((a) => ({
+							source: a.preview,
+							preview: a.source,
+						}));
+			const top = Math.round(
+				syncedScroll(
+					source.scrollTop,
+					pairs,
+					source.scrollHeight - source.clientHeight,
+					target.scrollHeight - target.clientHeight,
+				),
+			);
+			if (Math.abs(target.scrollTop - top) < 1) return;
+			moved.current = { pane: target, top };
+			target.scrollTop = top;
+		},
+		[shown],
+	);
 	useEffect(() => {
 		const el = area.current;
 		const pane = previewPane.current;
 		if (!el || !pane || shown !== "split") return;
 		const measure = () => {
-			const marks = previewMarks(previewParsed.tree);
-			const sources = offsetTops(
-				el,
-				marks.map((m) => m.offset),
-			);
+			const marked = [...pane.querySelectorAll<HTMLElement>("[data-src]")];
+			const offsets = marked.map((m) => Number(m.dataset.src));
+			const sources = offsetTops(el, offsets);
 			const paneTop = pane.getBoundingClientRect().top - pane.scrollTop;
-			const tables = pane.querySelectorAll(".wiki-table-block");
-			const found: Anchor[] = [];
-			marks.forEach((m, i) => {
-				const target =
-					m.kind === "heading"
-						? pane.querySelector(`[id="${CSS.escape(m.anchor)}"]`)
-						: tables[m.index];
-				if (!target) return;
-				found.push({
-					source: (sources[i] ?? 0) - 8,
-					preview: target.getBoundingClientRect().top - paneTop - 8,
-				});
-			});
-			anchors.current = found;
-			follow();
+			anchors.current = marked.map((m, i) => ({
+				source: (sources[i] ?? 0) - SYNC_MARGIN,
+				preview: m.getBoundingClientRect().top - paneTop - SYNC_MARGIN,
+			}));
+			follow("source");
 		};
 		const frame = requestAnimationFrame(measure);
 		const observer = new ResizeObserver(measure);
@@ -911,7 +922,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 										choices.length > 0 ? `${listId}-${current}` : undefined
 									}
 									onInput={(e) => onSource(e.currentTarget)}
-									onScroll={follow}
+									onScroll={() => follow("source")}
 									onClick={(e) =>
 										setTrigger(
 											findTrigger(
@@ -974,6 +985,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 							<section
 								ref={previewPane}
 								class="wiki-pane wiki-preview"
+								onScroll={() => follow("preview")}
 								aria-label="Preview"
 								hidden={shown === "write"}
 							>
@@ -995,6 +1007,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 									body={previewBody}
 									parsed={previewParsed}
 									editor
+									markSource
 									onEditTable={editTable}
 								/>
 							</section>
@@ -1100,29 +1113,8 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 	);
 }
 
-type PreviewMark =
-	| { kind: "heading"; offset: number; anchor: string }
-	| { kind: "table"; offset: number; index: number };
-
-/** The headings and table blocks of the text, in order, with where each starts in it. */
-function previewMarks(tree: Root): PreviewMark[] {
-	const marks: PreviewMark[] = [];
-	let tables = 0;
-	const visit = (node: Root | Node) => {
-		const offset = node.position?.start.offset;
-		if (node.type === "heading" && offset !== undefined && node.data?.id)
-			marks.push({ kind: "heading", offset, anchor: node.data.id });
-		if (node.type === "wikiTable") {
-			if (offset !== undefined)
-				marks.push({ kind: "table", offset, index: tables });
-			tables++;
-			return;
-		}
-		if ("children" in node) for (const child of node.children) visit(child);
-	};
-	visit(tree);
-	return marks;
-}
+/** How far below the top of a pane the blocks are lined up. */
+const SYNC_MARGIN = 8;
 
 /** The body with its text (everything after the properties) replaced. */
 function withText(body: string, text: string): string {

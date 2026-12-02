@@ -43,6 +43,8 @@ export type MarkupContext = {
 	preserveLineBreaks?: boolean;
 	/** In the editor's preview: opens the table editor for the `table` block that starts at this offset of the text. */
 	onEditTable?: (offset: number) => void;
+	/** In the editor's preview: blocks and table rows say where they start in the text (`data-src`), for the preview to follow the text. */
+	markSource?: boolean;
 };
 
 /**

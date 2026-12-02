@@ -12,7 +12,11 @@ export type TableCell = {
 	body: string;
 };
 
-export type TableModel = { rows: TableCell[][] };
+export type TableModel = {
+	rows: TableCell[][];
+	/** Where each row starts in the source it was read from (not written by `writeTableBody`). */
+	starts?: number[];
+};
 
 const MAX_COLSPAN = 20;
 const MAX_ROWSPAN = 100;
@@ -77,20 +81,31 @@ function splitCell(text: string): { attrs: string; body: string } {
  */
 export function parseTableBody(source: string): TableModel {
 	const rows: TableCell[][] = [];
+	const starts: number[] = [];
 	let row: TableCell[] = [];
 	let cell: TableCell | null = null;
+	let pos = 0;
+	let rowStart = 0;
 	// A row made only of cells spanned from above is empty, and still a row.
 	const endRow = (final: boolean) => {
-		if (row.length > 0 || (!final && rows.length > 0)) rows.push(row);
+		if (row.length > 0 || (!final && rows.length > 0)) {
+			rows.push(row);
+			starts.push(rowStart);
+		}
 		row = [];
 		cell = null;
 	};
 	for (const line of source.split("\n")) {
 		const t = line.replace(/\r$/, "");
+		const at = pos;
+		pos += line.length + 1;
 		if (/^\s*\|-+\s*$/.test(t)) {
 			endRow(false);
+			rowStart = at;
 			continue;
 		}
+		if (row.length === 0 && /^\s*[|!]/.test(t) && rows.length === 0)
+			rowStart = at;
 		const m = /^\s*([|!])(.*)$/.exec(t);
 		if (m) {
 			const header = m[1] === "!";
@@ -106,7 +121,7 @@ export function parseTableBody(source: string): TableModel {
 	}
 	endRow(true);
 	for (const r of rows) for (const c of r) c.body = c.body.trim();
-	return { rows };
+	return { rows, starts };
 }
 
 function attrsOf(c: TableCell): string {

@@ -63,6 +63,8 @@ export function Content(props: {
 	onInternalLink?: MarkupContext["onInternalLink"];
 	/** In the editor's preview: an "Edit table" button above each table block. */
 	onEditTable?: MarkupContext["onEditTable"];
+	/** See MarkupContext.markSource. */
+	markSource?: boolean;
 }) {
 	const {
 		body,
@@ -76,6 +78,7 @@ export function Content(props: {
 		empty,
 		after,
 		onEditTable,
+		markSource,
 	} = props;
 	const given = props.parsed;
 	const parsed = useMemo(() => given ?? parseBody(body), [given, body]);
@@ -89,8 +92,16 @@ export function Content(props: {
 			onInternalLink,
 			loadDirective,
 			onEditTable,
+			markSource,
 		}),
-		[pageExists, editor, onInternalLink, loadDirective, onEditTable],
+		[
+			pageExists,
+			editor,
+			onInternalLink,
+			loadDirective,
+			onEditTable,
+			markSource,
+		],
 	);
 	const state = useMemo(
 		() => createState(parsed.tree, context),
