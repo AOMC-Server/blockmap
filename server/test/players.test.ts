@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { featurePlayers, players } from "../src/db/schema";
 import { headFromSkin } from "../src/mojang";
+import { renderBody } from "../src/skinRender";
 import {
 	type Auth,
 	addMember,
@@ -126,6 +127,103 @@ const pin = (extra: object = {}) => ({
 	name: "Base",
 	geometry: [10, 20],
 	...extra,
+});
+
+async function solidSkin(height: number, c: [number, number, number]) {
+	const raw = Buffer.alloc(64 * height * 4);
+	for (let i = 0; i < 64 * height; i++) raw.set([...c, 255], i * 4);
+	return sharp(raw, { raw: { width: 64, height, channels: 4 } })
+		.png()
+		.toBuffer();
+}
+
+describe("bodies", () => {
+	for (const [name, height, slim] of [
+		["a modern skin", 64, false],
+		["a slim skin", 64, true],
+		["an old 64x32 skin", 32, false],
+	] as const)
+		test(`${name} is drawn as a figure on a transparent background`, async () => {
+			const png = await renderBody(await solidSkin(height, [200, 0, 0]), slim);
+			const meta = await sharp(png).metadata();
+			expect([meta.width, meta.height]).toEqual([300, 400]);
+			const px = await decodeRgba(png);
+			const at = (x: number, y: number) => (y * 300 + x) * 4;
+			expect(px.data[at(2, 2) + 3]).toBe(0);
+			let solid = 0;
+			for (let i = 0; i < 300 * 400; i++) {
+				if (px.data[i * 4 + 3] === 255) {
+					solid++;
+					expect(px.data[i * 4] as number).toBeGreaterThan(
+						px.data[i * 4 + 1] as number,
+					);
+				}
+			}
+			expect(solid).toBeGreaterThan(10000);
+		});
+
+	test("slim arms are narrower", async () => {
+		const solid = async (slim: boolean) => {
+			const px = await decodeRgba(
+				await renderBody(await solidSkin(64, [200, 0, 0]), slim),
+			);
+			let n = 0;
+			for (let i = 0; i < 300 * 400; i++) if (px.data[i * 4 + 3] === 255) n++;
+			return n;
+		};
+		expect(await solid(true)).toBeLessThan(await solid(false));
+	});
+
+	test("a skin of the wrong size is refused", async () => {
+		const bad = await sharp({
+			create: {
+				width: 10,
+				height: 10,
+				channels: 4,
+				background: "#000000",
+			},
+		})
+			.png()
+			.toBuffer();
+		expect(renderBody(bad, false)).rejects.toThrow();
+	});
+
+	test("a player added before bodies existed gets its skin when its body is asked for", async () => {
+		const t = await boot();
+		const notch = await addPlayer(t, NOTCH);
+		t.db
+			.update(players)
+			.set({ skin: null })
+			.where(eq(players.id, notch.id))
+			.run();
+		const res = await t.app.request(`/api/players/${notch.id}/body.png`);
+		expect(res.status).toBe(200);
+		const row = t.db
+			.select()
+			.from(players)
+			.where(eq(players.id, notch.id))
+			.get();
+		expect(row?.skin).not.toBeNull();
+	});
+
+	test("the endpoint serves a PNG, with a tag, for any player", async () => {
+		const t = await boot();
+		const notch = await addPlayer(t, NOTCH);
+		const jeb = await addPlayer(t, JEB);
+		for (const p of [notch, jeb]) {
+			const res = await t.app.request(`/api/players/${p.id}/body.png`);
+			expect(res.status).toBe(200);
+			expect(res.headers.get("content-type")).toBe("image/png");
+			const etag = res.headers.get("etag") as string;
+			const again = await t.app.request(`/api/players/${p.id}/body.png`, {
+				headers: { "If-None-Match": etag },
+			});
+			expect(again.status).toBe(304);
+		}
+		expect((await t.app.request("/api/players/999999/body.png")).status).toBe(
+			404,
+		);
+	});
 });
 
 describe("heads", () => {

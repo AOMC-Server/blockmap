@@ -374,6 +374,10 @@ export const players = sqliteTable(
 		nickname: text("nickname"),
 		/** The 8x8 face with the hat layer, as a PNG; null until the skin has been fetched. */
 		head: blob("head", { mode: "buffer" }),
+		/** The whole skin PNG, for drawing the body; null until it has been fetched. */
+		skin: blob("skin", { mode: "buffer" }),
+		/** Whether the skin has the slim (3 pixel) arms. */
+		slim: integer("slim", { mode: "boolean" }).notNull().default(false),
 		/** The skin's texture URL the head was made from, to skip unchanged skins. */
 		skinUrl: text("skin_url"),
 		/** When the name and skin were last checked with Mojang; 0 = never (added by an import). */

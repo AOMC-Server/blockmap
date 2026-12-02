@@ -30,6 +30,7 @@ import {
 import { latestRevision, playerIdsOf } from "../features";
 import {
 	defaultHead,
+	defaultSkin,
 	headFromSkin,
 	type Mojang,
 	MojangUnavailable,
@@ -59,6 +60,7 @@ import {
 	refreshPlayer,
 	toPlayer,
 } from "../players";
+import { BODY_RENDER_VERSION, renderBody } from "../skinRender";
 import type { AppEnv } from "../types";
 import { validate } from "../validate";
 import { parseId } from "./util";
@@ -173,6 +175,12 @@ const lookupError = (err: unknown) => {
 		return { error: "Mojang could not be reached, try again" } as const;
 	throw err;
 };
+
+/** Rendered bodies by skin, so a busy page does not draw them again. */
+const bodyCache = new Map<string, Buffer>();
+/** When a player's missing skin was last asked for, so a failing Mojang is not hammered. */
+const skinTries = new Map<number, number>();
+const SKIN_RETRY_MS = 60 * 1000;
 
 export function playerRoutes(mojang: Mojang) {
 	return new Hono<AppEnv>()
@@ -776,6 +784,64 @@ export function playerRoutes(mojang: Mojang) {
 				if (c.req.header("If-None-Match") === etag)
 					return c.body(null, 304, { ETag: etag });
 				const png = row.head ?? (await defaultHead());
+				return c.body(new Uint8Array(png), 200, {
+					"Content-Type": "image/png",
+					"Cache-Control": "public, max-age=3600",
+					ETag: etag,
+				});
+			},
+		)
+		.get(
+			"/:id/body.png",
+			doc({
+				tag: "Players",
+				summary: "Get a player's body",
+				description:
+					"The player's whole skin as a standing figure seen from the front and the side, as a transparent PNG; a default figure until the skin is known.",
+				params: { id: "Player id, UUID or name:<name>" },
+				ok: { 200: "PNG image" },
+				fails: [404],
+			}),
+			async (c) => {
+				const pick = () =>
+					c.var.db
+						.select()
+						.from(players)
+						.where(playerKey(c.req.param("id")))
+						.get();
+				let row = pick();
+				if (!row) return c.json({ error: "not found" }, 404);
+				// Players added before bodies existed have their skin fetched now.
+				if (row.skin === null && row.skinUrl !== null) {
+					const last = skinTries.get(row.id) ?? 0;
+					if (Date.now() - last > SKIN_RETRY_MS) {
+						skinTries.set(row.id, Date.now());
+						try {
+							await refreshPlayer(c.var.db, mojang, row);
+						} catch (err) {
+							if (!(err instanceof MojangUnavailable)) console.error(err);
+						}
+						row = pick() ?? row;
+					}
+				}
+				const key = `${row.skinUrl ?? "default"}:${row.skin ? row.slim : "-"}:${BODY_RENDER_VERSION}`;
+				const etag = `"${Bun.hash(key).toString(36)}"`;
+				if (c.req.header("If-None-Match") === etag)
+					return c.body(null, 304, { ETag: etag });
+				let png = bodyCache.get(key);
+				if (!png) {
+					try {
+						png = await renderBody(
+							row.skin ?? (await defaultSkin()),
+							row.skin ? row.slim : false,
+						);
+					} catch (err) {
+						console.error(err);
+						png = await renderBody(await defaultSkin(), false);
+					}
+					if (bodyCache.size >= 200) bodyCache.clear();
+					bodyCache.set(key, png);
+				}
 				return c.body(new Uint8Array(png), 200, {
 					"Content-Type": "image/png",
 					"Cache-Control": "public, max-age=3600",

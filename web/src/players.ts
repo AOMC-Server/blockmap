@@ -4,6 +4,8 @@ import { TYPE_LABEL } from "./featureInfo";
 import { playerHref } from "./wiki/route";
 
 export const playerHeadUrl = (id: number) => `/api/players/${id}/head.png`;
+/** The whole player, standing (a transparent PNG). */
+export const playerBodyUrl = (id: number) => `/api/players/${id}/body.png`;
 
 /** The head of an account the map does not have yet. */
 export const lookupHeadUrl = (uuid: string) =>

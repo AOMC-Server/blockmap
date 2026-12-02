@@ -17,6 +17,8 @@ export type MojangProfile = {
 	name: string;
 	/** The skin's texture URL; null for a default skin. */
 	skinUrl: string | null;
+	/** Whether the skin has the slim (3 pixel) arms. */
+	slim?: boolean;
 };
 
 export type Mojang = ReturnType<typeof createMojang>;
@@ -59,7 +61,7 @@ export function createMojang(fetchFn: typeof fetch = fetch) {
 		return {
 			uuid: normalizeUuid(body.id),
 			name: body.name,
-			skinUrl: skinUrlOf(body.properties ?? []),
+			...skinOf(body.properties ?? []),
 		};
 	}
 
@@ -101,20 +103,29 @@ export function createMojang(fetchFn: typeof fetch = fetch) {
 	return { byUuid, byName, idByName, skin };
 }
 
-function skinUrlOf(properties: { name: string; value: string }[]) {
+function skinOf(properties: { name: string; value: string }[]): {
+	skinUrl: string | null;
+	slim: boolean;
+} {
+	const none = { skinUrl: null, slim: false };
 	const textures = properties.find((p) => p.name === "textures");
-	if (!textures) return null;
+	if (!textures) return none;
 	try {
 		const decoded = JSON.parse(
 			Buffer.from(textures.value, "base64").toString("utf8"),
-		) as { textures?: { SKIN?: { url?: string } } };
-		const url = decoded.textures?.SKIN?.url;
+		) as {
+			textures?: {
+				SKIN?: { url?: string; metadata?: { model?: string } };
+			};
+		};
+		const skin = decoded.textures?.SKIN;
+		const url = skin?.url;
 		return typeof url === "string" &&
 			/^https?:\/\/textures\.minecraft\.net\//.test(url)
-			? url
-			: null;
+			? { skinUrl: url, slim: skin?.metadata?.model === "slim" }
+			: none;
 	} catch {
-		return null;
+		return none;
 	}
 }
 
@@ -188,4 +199,57 @@ export function defaultHead(): Promise<Buffer> {
 		.png()
 		.toBuffer();
 	return steve;
+}
+
+// A plain Steve for players whose skin is a default one or has not been fetched yet.
+const SHIRT: [number, number, number] = [0, 160, 170];
+const PANTS: [number, number, number] = [60, 60, 150];
+const SKIN: [number, number, number] = [196, 154, 108];
+const HAIR: [number, number, number] = [47, 31, 15];
+
+let steveSkin: Promise<Buffer> | undefined;
+/** A whole 64x64 skin for the body picture of a player without one. */
+export function defaultSkin(): Promise<Buffer> {
+	steveSkin ??= (() => {
+		const px = Buffer.alloc(64 * 64 * 4);
+		const fill = (
+			x: number,
+			y: number,
+			w: number,
+			h: number,
+			c: readonly number[],
+		) => {
+			for (let j = y; j < y + h; j++)
+				for (let i = x; i < x + w; i++) {
+					const k = (j * 64 + i) * 4;
+					px[k] = c[0] as number;
+					px[k + 1] = c[1] as number;
+					px[k + 2] = c[2] as number;
+					px[k + 3] = 255;
+				}
+		};
+		fill(0, 0, 32, 16, SKIN);
+		fill(0, 0, 32, 8, HAIR);
+		fill(0, 8, 8, 8, HAIR);
+		fill(16, 8, 8, 8, HAIR);
+		for (let i = 0; i < 64; i++) {
+			const hex = STEVE[i] as string;
+			fill(8 + (i % 8), 8 + Math.floor(i / 8), 1, 1, [
+				Number.parseInt(hex.slice(0, 2), 16),
+				Number.parseInt(hex.slice(2, 4), 16),
+				Number.parseInt(hex.slice(4, 6), 16),
+			]);
+		}
+		fill(16, 16, 24, 16, SHIRT);
+		fill(40, 16, 16, 16, SKIN);
+		fill(40, 16, 16, 6, SHIRT);
+		fill(0, 16, 16, 16, PANTS);
+		fill(16, 48, 16, 16, PANTS);
+		fill(32, 48, 16, 16, SKIN);
+		fill(32, 48, 16, 6, SHIRT);
+		return sharp(px, { raw: { width: 64, height: 64, channels: 4 } })
+			.png()
+			.toBuffer();
+	})();
+	return steveSkin;
 }

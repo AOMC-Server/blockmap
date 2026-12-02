@@ -1,6 +1,16 @@
 import type { Player, PlayerRef } from "@blockmap/shared";
 import { playerTitle } from "@blockmap/shared/wiki";
-import { and, asc, eq, inArray, lt, ne } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	ne,
+	or,
+} from "drizzle-orm";
 import type { Db } from "./db/client";
 import {
 	featurePlayers,
@@ -123,17 +133,26 @@ export function syncFeaturePlayers(
 async function applyProfile(
 	db: Db,
 	mojang: Mojang,
-	row: Pick<PlayerRow, "id" | "skinUrl" | "head">,
+	row: Pick<PlayerRow, "id" | "skinUrl" | "head" | "skin">,
 	profile: MojangProfile,
 ) {
 	const set: Partial<PlayerRow> = { name: profile.name, checkedAt: Date.now() };
-	if (profile.skinUrl !== row.skinUrl || row.head === null) {
+	if (
+		profile.skinUrl !== row.skinUrl ||
+		row.head === null ||
+		(profile.skinUrl !== null && row.skin === null)
+	) {
 		if (profile.skinUrl === null) {
 			set.head = null;
+			set.skin = null;
+			set.slim = false;
 			set.skinUrl = null;
 		} else {
 			try {
-				set.head = await headFromSkin(await mojang.skin(profile.skinUrl));
+				const skin = await mojang.skin(profile.skinUrl);
+				set.head = await headFromSkin(skin);
+				set.skin = skin;
+				set.slim = profile.slim ?? false;
 				set.skinUrl = profile.skinUrl;
 			} catch (err) {
 				// Keep the old head; the next refresh tries again.
@@ -203,7 +222,12 @@ export function createPlayerRefresher(db: Db, mojang: Mojang) {
 			const due = db
 				.select()
 				.from(players)
-				.where(lt(players.checkedAt, Date.now() - PLAYER_REFRESH_MS))
+				.where(
+					or(
+						lt(players.checkedAt, Date.now() - PLAYER_REFRESH_MS),
+						and(isNull(players.skin), isNotNull(players.skinUrl)),
+					),
+				)
 				.orderBy(asc(players.checkedAt))
 				.limit(REFRESH_BATCH)
 				.all();

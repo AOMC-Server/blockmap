@@ -1401,8 +1401,18 @@ span.wiki-directive-error {
 	gap: 10px;
 }
 
+.wiki-player-body {
+	display: block;
+	width: min(100%, 225px);
+	height: auto;
+	aspect-ratio: 3 / 4;
+	margin: 0 auto;
+}
+
 .wiki-player-head {
 	display: flex;
+	justify-content: center;
+	text-align: center;
 	align-items: center;
 	gap: 12px;
 }

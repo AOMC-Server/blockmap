@@ -21,6 +21,7 @@ import {
 	groupPlayerFeatures,
 	type PlayerFeature,
 	type PlayerFeatureRole,
+	playerBodyUrl,
 	playerPageUrl,
 } from "../players";
 import { navigate } from "../router";
@@ -256,8 +257,14 @@ export function PlayerCard(props: {
 
 	return (
 		<div class="wiki-player">
+			<img
+				class="wiki-player-body"
+				src={playerBodyUrl(player.id)}
+				alt={playerLabel(player)}
+				width={300}
+				height={400}
+			/>
 			<div class="wiki-player-head">
-				<PlayerHead player={player} size={72} />
 				<div>
 					<p class="wiki-player-name">
 						<PlayerName player={player} />
