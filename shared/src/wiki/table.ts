@@ -152,33 +152,38 @@ export function writeTable(table: TableBlock): string {
 	return `${fence}table${caption ? `[${caption}]` : ""}${widths ? `{widths="${widths}"}` : ""}\n${body}\n${fence}`;
 }
 
-/** The `:::table` block that contains `pos` in `text`, with the range it covers. */
-export function findTable(
-	text: string,
-	pos: number,
-): { from: number; to: number; table: TableBlock } | null {
+export type FoundTable = { from: number; to: number; table: TableBlock };
+
+/** The `:::table` blocks in `text`, in order, with the ranges they cover. */
+export function findTables(text: string): FoundTable[] {
 	const open = /^(:{3,})table(?:\[([^\]\n]*)\])?(?:\{([^}\n]*)\})?[ \t]*$/gm;
+	const found: FoundTable[] = [];
+	let after = 0;
 	for (const m of text.matchAll(open)) {
 		const from = m.index ?? 0;
-		if (from > pos) break;
+		if (from < after) continue;
 		const colons = (m[1] ?? "").length;
-		const bodyStart = from + m[0].length + 1;
+		const bodyStart = Math.min(text.length, from + m[0].length + 1);
 		const close = new RegExp(`^:{${colons},}[ \\t]*$`, "m").exec(
 			text.slice(bodyStart),
 		);
 		const bodyEnd = close ? bodyStart + close.index : text.length;
 		const to = close ? bodyEnd + close[0].length : text.length;
-		if (pos > to) continue;
-		const widths = /widths="([^"]*)"/.exec(m[3] ?? "")?.[1] ?? "";
-		return {
+		after = to;
+		found.push({
 			from,
 			to,
 			table: {
 				caption: m[2] ?? "",
-				widths,
+				widths: /widths="([^"]*)"/.exec(m[3] ?? "")?.[1] ?? "",
 				model: parseTableBody(text.slice(bodyStart, bodyEnd)),
 			},
-		};
+		});
 	}
-	return null;
+	return found;
+}
+
+/** The `:::table` block that contains `pos` in `text`. */
+export function findTable(text: string, pos: number): FoundTable | null {
+	return findTables(text).find((t) => pos >= t.from && pos <= t.to) ?? null;
 }

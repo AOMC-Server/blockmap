@@ -170,7 +170,16 @@ export function EditorToolbar(props: {
 	defs: readonly DirectiveDefinition[];
 	onRun: (action: ToolAction) => void;
 	onPick: (def: DirectiveDefinition) => void;
+	/** The caret is in a table block: the Table button edits it. */
+	inTable?: boolean;
 }) {
+	const blockTools = props.inTable
+		? BLOCK_TOOLS.map((t) =>
+				t.action === "table"
+					? { ...t, label: "Edit table", title: "Edit the table at the caret" }
+					: t,
+			)
+		: BLOCK_TOOLS;
 	return (
 		<div class="editor-toolbar" role="toolbar" aria-label="Formatting">
 			<div class="editor-toolbar-group">
@@ -179,7 +188,7 @@ export function EditorToolbar(props: {
 				))}
 			</div>
 			<div class="editor-toolbar-group">
-				{BLOCK_TOOLS.map((tool) => (
+				{blockTools.map((tool) => (
 					<ToolButton key={tool.action} tool={tool} onRun={props.onRun} />
 				))}
 			</div>

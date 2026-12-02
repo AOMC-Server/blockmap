@@ -14,7 +14,7 @@ See README.md for the layout, commands and conventions. Before finishing a task 
   - Logged in: `bun run shot:login --data <the server's data dir> --role owner|moderator|editor` once, then
     `--as owner`.
   - Interactions run in order, each followed by a settle: `--click <sel>`, `--click-text "Read more"`,
-    `--click-at 720,440` (a feature on the map; centre the map on it with `/v2/?dim=…&x=…&z=…&zoom=…`), `--press Escape`,
+    `--click-at 720,440` (a feature on the map; centre the map on it with `/v2/?dim=…&x=…&z=…&zoom=…`), `--drag '<from> -> <to>'` (selectors), `--press Escape`,
     `--fill 'input[name=q]=text'`, `--wait <sel>`, `--eval <js>` (runs in the page and prints the result: e.g. set `window.__alive = 1`, click around, and read it back to see whether a page load happened). Also `--width 1440`, `--height`, `--full`, `--name`, and the look:
     `--mode light`, `--style xp` (bedrock, win98, xp, modern).
   - Read-only by default: writes are aborted (except POSTs that only read). `--write` allows them; only against a

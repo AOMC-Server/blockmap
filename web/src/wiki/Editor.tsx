@@ -3,6 +3,7 @@ import { formatTime } from "@aomc-server/block-ui/format";
 import { useDebounced } from "@aomc-server/block-ui/hooks";
 import {
 	findTable,
+	findTables,
 	isPlayerTitle,
 	PLAYER_PREFIX,
 	parseBody,
@@ -12,6 +13,7 @@ import {
 } from "@blockmap/shared/wiki";
 import type { WikiConflict, WikiPage } from "@blockmap/shared/wikiApi";
 import {
+	useCallback,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -586,6 +588,30 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 
 	const previewBody = useDebounced(body, 250);
 	const previewParsed = useMemo(() => parseBody(previewBody), [previewBody]);
+	// The table blocks of the preview's text, to tell which one an "Edit table" button is on.
+	const previewTables = useMemo(
+		() => findTables(readFrontMatter(previewBody).rest),
+		[previewBody],
+	);
+	const editTable = useCallback(
+		(offset: number) => {
+			const index = previewTables.findIndex((t) => t.from === offset);
+			const found = findTables(text)[index];
+			if (found) setDialog({ kind: "table", found });
+		},
+		[previewTables, text],
+	);
+	const [caret, setCaret] = useState(-1);
+	useEffect(() => {
+		const track = () => {
+			const el = area.current;
+			if (el && document.activeElement === el) setCaret(el.selectionStart);
+		};
+		document.addEventListener("selectionchange", track);
+		return () => document.removeEventListener("selectionchange", track);
+	}, []);
+	const inTable =
+		caret >= 0 && previewTables.some((t) => caret >= t.from && caret <= t.to);
 	const exists = usePageExistence(previewParsed.links.map((l) => l.slug));
 	const missing = [
 		...new Set(
@@ -751,6 +777,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 									defs={directiveDefinitions()}
 									onRun={runTool}
 									onPick={pickBlock}
+									inTable={inTable}
 								/>
 							) : (
 								<span class="editor-bar-note">Preview of the page</span>
@@ -869,7 +896,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 										</ul>
 									</div>
 								)}
-								<Content body={previewBody} editor />
+								<Content body={previewBody} editor onEditTable={editTable} />
 							</section>
 						</div>
 					</div>

@@ -35,6 +35,7 @@ Steps, run in the order given, after the page has settled:
   --click <selector>        click an element
   --click-text <text>       click the first button or link whose text is <text>
   --click-at <x,y>          click at viewport coordinates (e.g. a feature on the map)
+  --drag '<from> -> <to>'   press the mouse on one element and release it on another (selectors)
   --press <key>             press a key (e.g. Escape)
   --fill <selector=text>    type into an input
   --wait <selector>         wait until an element is visible
@@ -65,6 +66,7 @@ const {
 		click: { type: "string", multiple: true },
 		"click-text": { type: "string", multiple: true },
 		"click-at": { type: "string", multiple: true },
+		drag: { type: "string", multiple: true },
 		press: { type: "string", multiple: true },
 		fill: { type: "string", multiple: true },
 		wait: { type: "string", multiple: true },
@@ -87,6 +89,7 @@ const STEP_KINDS = new Set([
 	"click",
 	"click-text",
 	"click-at",
+	"drag",
 	"press",
 	"fill",
 	"wait",
@@ -163,6 +166,26 @@ async function runStep(page: Page, step: Step, printed: string[]) {
 			await page.mouse.click(x as number, y as number);
 			// Out of the way, so hover tooltips don't cover the result.
 			await page.mouse.move(0, 0);
+			break;
+		}
+		case "drag": {
+			const [from, to] = step.arg.split(" -> ").map((s) => s.trim());
+			if (!from || !to)
+				throw new Error(`--drag takes '<from> -> <to>', got "${step.arg}"`);
+			const centre = async (selector: string) => {
+				const box = await page
+					.locator(selector)
+					.first()
+					.boundingBox({ timeout });
+				if (!box) throw new Error(`--drag: ${selector} is not visible`);
+				return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+			};
+			const a = await centre(from);
+			const b = await centre(to);
+			await page.mouse.move(a.x, a.y);
+			await page.mouse.down();
+			await page.mouse.move(b.x, b.y, { steps: 12 });
+			await page.mouse.up();
 			break;
 		}
 		case "press":

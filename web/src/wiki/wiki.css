@@ -1523,3 +1523,9 @@ span.wiki-directive-error {
 .wiki-markup .wiki-rich-table :is(td, th) :is(ul, ol) {
 	padding-left: 18px;
 }
+
+/* In the editor's preview: opens the table editor. */
+.wiki-markup .wiki-table-edit {
+	display: block;
+	margin: 0 0 4px;
+}

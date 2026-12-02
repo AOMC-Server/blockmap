@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { parseBody } from "./markup";
-import { findTable, parseTableBody, writeTable, writeTableBody } from "./table";
+import {
+	findTable,
+	findTables,
+	parseTableBody,
+	writeTable,
+	writeTableBody,
+} from "./table";
 
 const SRC = `! colspan=2 bg=yellow | Title
 |-
@@ -75,5 +81,24 @@ describe("writeTable and findTable", () => {
 		expect(text.slice(found?.from, found?.to)).toBe(src);
 		expect(findTable(text, 2)).toBeNull();
 		expect(findTable(text, text.length)).toBeNull();
+	});
+});
+
+describe("findTables", () => {
+	test("every table block in order, each with its own range", () => {
+		const a = writeTable({
+			caption: "",
+			widths: "",
+			model: parseTableBody("| a"),
+		});
+		const b = writeTable({
+			caption: "B",
+			widths: "",
+			model: parseTableBody("| b"),
+		});
+		const text = `${a}\n\nText\n\n${b}\n`;
+		const found = findTables(text);
+		expect(found.map((t) => text.slice(t.from, t.to))).toEqual([a, b]);
+		expect(found[1]?.table.caption).toBe("B");
 	});
 });

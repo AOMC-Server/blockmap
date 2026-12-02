@@ -76,12 +76,35 @@ export function TableBuilder(props: {
 	const [dragging, setDragging] = useState(false);
 	const [view, setView] = useState<(typeof VIEWS)[number]>("edit");
 
+	// A drag that leaves the cell it began in selects cells, not text: the cell under the pointer is
+	// found wherever the events go (a textarea keeps them while it selects its text).
 	useEffect(() => {
 		if (!dragging) return;
+		const start = anchor;
+		const move = (e: PointerEvent) => {
+			const td = document
+				.elementFromPoint(e.clientX, e.clientY)
+				?.closest<HTMLElement>(".table-grid td[data-at]");
+			const at = td?.dataset.at?.split(",").map(Number);
+			if (at?.length !== 2) return;
+			const [r = 0, c = 0] = at;
+			if (r === start[0] && c === start[1]) return;
+			e.preventDefault();
+			if (document.activeElement instanceof HTMLTextAreaElement)
+				document.activeElement.blur();
+			window.getSelection()?.removeAllRanges();
+			setFocus([r, c]);
+		};
 		const stop = () => setDragging(false);
+		window.addEventListener("pointermove", move);
 		window.addEventListener("pointerup", stop);
-		return () => window.removeEventListener("pointerup", stop);
-	}, [dragging]);
+		window.addEventListener("pointercancel", stop);
+		return () => {
+			window.removeEventListener("pointermove", move);
+			window.removeEventListener("pointerup", stop);
+			window.removeEventListener("pointercancel", stop);
+		};
+	}, [dragging, anchor]);
 
 	const rows = grid.length;
 	const cols = grid[0]?.length ?? 1;
@@ -374,9 +397,7 @@ export function TableBuilder(props: {
 															rowSpan={down}
 															class={classes.trim() || undefined}
 															style={cellColours(cell.bg)}
-															onPointerEnter={() => {
-																if (dragging) setFocus([r, c]);
-															}}
+															data-at={`${r},${c}`}
 														>
 															<textarea
 																rows={Math.max(1, lines(cell.body))}
@@ -395,7 +416,8 @@ export function TableBuilder(props: {
 																	setDragging(true);
 																}}
 																onFocus={() => {
-																	if (!selected.has(cell)) select([r, c]);
+																	if (!dragging && !selected.has(cell))
+																		select([r, c]);
 																}}
 																onInput={(e) =>
 																	setGrid(
