@@ -1508,3 +1508,18 @@ span.wiki-directive-error {
 	image-rendering: pixelated;
 	border-radius: 2px;
 }
+
+/* A `table` block: cells hold blocks, and a cell's own colour wins over the stripes. */
+.wiki-markup .wiki-rich-table caption {
+	padding: 4px 0;
+	font-weight: bold;
+	text-align: left;
+}
+
+.wiki-markup .wiki-rich-table :is(td, th) > :last-child {
+	margin-bottom: 0;
+}
+
+.wiki-markup .wiki-rich-table :is(td, th) :is(ul, ol) {
+	padding-left: 18px;
+}

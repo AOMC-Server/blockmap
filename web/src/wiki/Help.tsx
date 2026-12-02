@@ -223,6 +223,20 @@ function Formatting() {
 			</p>
 			<Source>{TABLE_EXAMPLE}</Source>
 			<Sample source={TABLE_EXAMPLE} />
+			<p>
+				For merged cells, colours or lists and pictures in a cell, write a{" "}
+				<code>table</code> block. <code>|-</code> starts a new row,{" "}
+				<code>|</code> starts a cell and <code>!</code> a header cell (
+				<code>||</code> and <code>!!</code> put several on one line). Before a
+				cell's <code>|</code> you may give <code>colspan</code>,{" "}
+				<code>rowspan</code>, <code>bg</code> (a dye name or #rrggbb),{" "}
+				<code>align</code> and <code>valign</code>. A cell holds ordinary
+				Markdown on the lines that follow. Use one colon more than any block
+				inside a cell. The label is the caption and <code>widths</code> sets the
+				columns.
+			</p>
+			<Source>{RICH_TABLE_EXAMPLE}</Source>
+			<Sample source={RICH_TABLE_EXAMPLE} />
 		</section>
 	);
 }
@@ -422,6 +436,19 @@ function PageFilters() {
  * The help of the wiki: how it works, the formatting, every block, and the filter terms. The
  * frame (title and layout) is the caller's; this is the content, scrolled to the address's section.
  */
+export const RICH_TABLE_EXAMPLE = `::::table[Farms]{widths="30%,35%,35%"}
+! Farm
+! colspan=2 | Output
+|-
+| rowspan=2 bg=light_blue | Iron
+| 3,000 / h
+| - golems
+- hoppers
+|-
+| bg=yellow align=center | Gold
+| 500 / h
+::::`;
+
 export function HelpPage() {
 	useScrollToHash(true);
 	return (

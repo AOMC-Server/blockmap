@@ -1,3 +1,4 @@
+import { DYE_HEX } from "@blockmap/shared/colors";
 import { type ComponentChildren, Fragment } from "preact";
 import type { DirectiveContext, MarkupContext } from "./context";
 import {
@@ -355,6 +356,60 @@ function renderList(node: NodeOf<"list">, state: RenderState) {
 	);
 }
 
+function cellColours(bg: string | null) {
+	if (!bg) return undefined;
+	const hex = (DYE_HEX as Record<string, string | undefined>)[bg] ?? bg;
+	const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) =>
+		Number.parseInt(hex.slice(i, i + 2), 16),
+	);
+	const dark = (r * 299 + g * 587 + b * 114) / 1000 < 140;
+	return { background: hex, color: dark ? "#fff" : "#111" };
+}
+
+function renderWikiTable(node: NodeOf<"wikiTable">, state: RenderState) {
+	// Leading rows made only of header cells are the table's head.
+	const headRows = node.children.findIndex((r) =>
+		r.children.some((c) => !c.header),
+	);
+	const split = headRows < 0 ? node.children.length : headRows;
+	const row = (r: NodeOf<"wikiTableRow">) => (
+		<tr>
+			{r.children.map((c) => {
+				const Tag = c.header ? "th" : "td";
+				return (
+					<Tag
+						colSpan={c.colspan > 1 ? c.colspan : undefined}
+						rowSpan={c.rowspan > 1 ? c.rowspan : undefined}
+						style={{
+							...cellColours(c.bg),
+							textAlign: c.align ?? undefined,
+							verticalAlign: c.valign ?? undefined,
+						}}
+					>
+						{renderNodes(c.children, state)}
+					</Tag>
+				);
+			})}
+		</tr>
+	);
+	return (
+		<div class="wiki-table-wrap">
+			<table class="wiki-rich-table">
+				{node.caption && <caption>{node.caption}</caption>}
+				{node.widths && (
+					<colgroup>
+						{node.widths.map((w) => (
+							<col style={{ width: w }} />
+						))}
+					</colgroup>
+				)}
+				{split > 0 && <thead>{node.children.slice(0, split).map(row)}</thead>}
+				<tbody>{node.children.slice(split).map(row)}</tbody>
+			</table>
+		</div>
+	);
+}
+
 function renderTable(node: NodeOf<"table">, state: RenderState) {
 	const align = node.align ?? [];
 	const [head, ...body] = node.children;
@@ -558,8 +613,12 @@ export function renderNode(node: Nodes, state: RenderState): ComponentChildren {
 			return renderFootnoteReference(node, state);
 		case "table":
 			return renderTable(node, state);
+		case "wikiTable":
+			return renderWikiTable(node, state);
 		case "tableRow":
 		case "tableCell":
+		case "wikiTableRow":
+		case "wikiTableCell":
 			return null;
 		case "wikiLink": {
 			const target: InternalLinkTarget = {

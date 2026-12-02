@@ -26,6 +26,7 @@ import { toString as nodeText } from "mdast-util-to-string";
 import { directive } from "micromark-extension-directive";
 import { gfm } from "micromark-extension-gfm";
 import { MAX_TITLE } from "./limits";
+import { parseTableBody, type TableCell } from "./table";
 import { slugKey, slugOf, splitPlayerUuid } from "./title";
 
 /**
@@ -40,9 +41,27 @@ export interface WikiLink extends Parent {
 	children: Text[];
 }
 
+/** A `:::table` block: rows of cells whose content is Markdown. */
+export interface WikiTable extends Parent {
+	type: "wikiTable";
+	caption: string | null;
+	widths: string[] | null;
+	children: WikiTableRow[];
+}
+export interface WikiTableRow extends Parent {
+	type: "wikiTableRow";
+	children: WikiTableCell[];
+}
+export interface WikiTableCell extends Parent, Omit<TableCell, "body"> {
+	type: "wikiTableCell";
+}
+
 declare module "mdast" {
 	interface RootContentMap {
 		wikiLink: WikiLink;
+		wikiTable: WikiTable;
+		wikiTableRow: WikiTableRow;
+		wikiTableCell: WikiTableCell;
 	}
 	interface PhrasingContentMap {
 		wikiLink: WikiLink;
@@ -141,6 +160,8 @@ const BLOCK_PARENTS = new Set([
 	"list",
 	"listItem",
 	"table",
+	"wikiTable",
+	"wikiTableCell",
 	"footnoteDefinition",
 	"containerDirective",
 ]);
@@ -335,7 +356,54 @@ function literalProse(parent: Parent, source: string) {
 	parent.children = children as typeof parent.children;
 }
 
-function parseTree(source: string): Root {
+/** The text between the opening and closing fence of a container directive, and its first line. */
+function containerParts(source: string, node: RootContent) {
+	const lines = slice(source, node).split("\n");
+	const first = lines[0] ?? "";
+	const last = lines.at(-1) ?? "";
+	const closed = lines.length > 1 && /^\s*:{3,}\s*$/.test(last);
+	return { first, body: lines.slice(1, closed ? -1 : undefined).join("\n") };
+}
+
+function tableTransform(parent: Parent, source: string, depth: number) {
+	const children = parent.children as RootContent[];
+	for (let i = 0; i < children.length; i++) {
+		const child = children[i] as RootContent;
+		if (child.type === "containerDirective" && child.name === "table") {
+			if (depth > 0) {
+				children[i] = { type: "paragraph", children: [] };
+				continue;
+			}
+			const { first, body } = containerParts(source, child);
+			const caption = /^:+table\[([^\]]*)\]/.exec(first)?.[1]?.trim() || null;
+			const widths = child.attributes?.widths
+				? child.attributes.widths
+						.split(",")
+						.map((w) => w.trim())
+						.filter((w) => /^\d{1,3}(?:\.\d+)?%$/.test(w))
+				: [];
+			const model = parseTableBody(body);
+			children[i] = {
+				type: "wikiTable",
+				caption,
+				widths: widths.length > 0 ? widths : null,
+				position: child.position,
+				children: model.rows.map((row) => ({
+					type: "wikiTableRow",
+					children: row.map(({ body: text, ...cell }) => ({
+						type: "wikiTableCell",
+						...cell,
+						children: parseTree(text, depth + 1).children,
+					})),
+				})),
+			} as WikiTable;
+		} else if ("children" in child) {
+			tableTransform(child, source, depth);
+		}
+	}
+}
+
+function parseTree(source: string, depth = 0): Root {
 	const tree = fromMarkdown(source, {
 		extensions: [
 			gfm(),
@@ -347,6 +415,7 @@ function parseTree(source: string): Root {
 	literalProse(tree, source);
 	pictureAttributes(tree);
 	linkify(tree);
+	tableTransform(tree, source, depth);
 	return tree;
 }
 
@@ -406,6 +475,7 @@ function textOf(node: Nodes): string {
 		case "imageReference":
 			return node.alt ?? "";
 		case "tableRow":
+		case "wikiTableRow":
 			return node.children.map(textOf).join(" ");
 	}
 	if (!("children" in node)) return "";
@@ -433,7 +503,8 @@ export function parseBody(body: string): ParsedBody {
 
 	let directiveCount = 0;
 	walk(tree, (node) => {
-		if (DIRECTIVES.has(node.type)) directiveCount++;
+		if (DIRECTIVES.has(node.type) || node.type === "wikiTable")
+			directiveCount++;
 	});
 
 	return {
