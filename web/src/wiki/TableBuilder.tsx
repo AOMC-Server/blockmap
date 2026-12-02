@@ -56,6 +56,37 @@ function placed(grid: Grid) {
 
 const lines = (text: string) => text.split("\n").length;
 
+/** On the document while a drag selects cells. */
+const CELL_DRAG = "table-cell-drag";
+const EDGE = "var(--chrome)";
+const TINT = "color-mix(in srgb, var(--chrome) 22%, transparent)";
+
+/**
+ * The selection as drawn on one cell: a line along each of its sides that is on the edge of the
+ * selected block, so the block has one outline; and a tint when several cells are selected.
+ */
+function selectionShadow(
+	rect: Rect,
+	at: { r: number; c: number; rows: number; cols: number },
+	tint: boolean,
+): string | undefined {
+	const { r, c, rows, cols } = at;
+	const inside =
+		r + rows - 1 >= rect.r1 &&
+		r <= rect.r2 &&
+		c + cols - 1 >= rect.c1 &&
+		c <= rect.c2;
+	if (!inside) return undefined;
+	const sides = [
+		r === rect.r1 && `inset 0 2px 0 0 ${EDGE}`,
+		r + rows - 1 === rect.r2 && `inset 0 -2px 0 0 ${EDGE}`,
+		c === rect.c1 && `inset 2px 0 0 0 ${EDGE}`,
+		c + cols - 1 === rect.c2 && `inset -2px 0 0 0 ${EDGE}`,
+		tint && `inset 0 0 0 100vmax ${TINT}`,
+	].filter((x): x is string => typeof x === "string");
+	return sides.join(", ") || undefined;
+}
+
 /**
  * A grid editor for a `table` block. Select cells by dragging across them, shift-clicking, or
  * clicking a row's or column's handle; the tools act on the selection.
@@ -90,19 +121,30 @@ export function TableBuilder(props: {
 			const [r = 0, c = 0] = at;
 			if (r === start[0] && c === start[1]) return;
 			e.preventDefault();
-			if (document.activeElement instanceof HTMLTextAreaElement)
-				document.activeElement.blur();
+			if (!root.classList.contains(CELL_DRAG)) {
+				// From here on the drag selects cells: no text is selected anywhere until it ends.
+				root.classList.add(CELL_DRAG);
+				if (document.activeElement instanceof HTMLTextAreaElement)
+					document.activeElement.blur();
+			}
 			window.getSelection()?.removeAllRanges();
 			setFocus([r, c]);
 		};
+		const noText = (e: Event) => {
+			if (root.classList.contains(CELL_DRAG)) e.preventDefault();
+		};
 		const stop = () => setDragging(false);
+		const root = document.documentElement;
 		window.addEventListener("pointermove", move);
 		window.addEventListener("pointerup", stop);
 		window.addEventListener("pointercancel", stop);
+		document.addEventListener("selectstart", noText);
 		return () => {
+			root.classList.remove(CELL_DRAG);
 			window.removeEventListener("pointermove", move);
 			window.removeEventListener("pointerup", stop);
 			window.removeEventListener("pointercancel", stop);
+			document.removeEventListener("selectstart", noText);
 		};
 	}, [dragging, anchor]);
 
@@ -333,7 +375,7 @@ export function TableBuilder(props: {
 						</div>
 
 						<div class="table-scroll">
-							<table class={dragging ? "table-grid dragging" : "table-grid"}>
+							<table class="table-grid">
 								{columnWidths.length > 0 && (
 									<colgroup>
 										<col />
@@ -387,16 +429,19 @@ export function TableBuilder(props: {
 												.map(({ c, rows: down, cols: across }) => {
 													const cell = row[c];
 													if (!cell) return null;
-													const classes = [
-														cell.header ? "head" : "",
-														selected.has(cell) ? "selected" : "",
-													].join(" ");
 													return (
 														<td
 															colSpan={across}
 															rowSpan={down}
-															class={classes.trim() || undefined}
-															style={cellColours(cell.bg)}
+															class={cell.header ? "head" : undefined}
+															style={{
+																...cellColours(cell.bg),
+																boxShadow: selectionShadow(
+																	rect,
+																	{ r, c, rows: down, cols: across },
+																	selected.size > 1,
+																),
+															}}
 															data-at={`${r},${c}`}
 														>
 															<textarea

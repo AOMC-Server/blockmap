@@ -393,19 +393,8 @@ function renderWikiTable(node: NodeOf<"wikiTable">, state: RenderState) {
 			})}
 		</tr>
 	);
-	const offset = node.position?.start.offset;
-	const onEdit = state.ctx.onEditTable;
 	return (
 		<div class="wiki-table-wrap">
-			{onEdit && offset !== undefined && (
-				<button
-					type="button"
-					class="btn small wiki-table-edit"
-					onClick={() => onEdit(offset)}
-				>
-					Edit table
-				</button>
-			)}
 			<table class="wiki-rich-table">
 				{node.caption && <caption>{node.caption}</caption>}
 				{node.widths && (

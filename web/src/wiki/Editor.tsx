@@ -13,7 +13,6 @@ import {
 } from "@blockmap/shared/wiki";
 import type { WikiConflict, WikiPage } from "@blockmap/shared/wikiApi";
 import {
-	useCallback,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -588,18 +587,10 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 
 	const previewBody = useDebounced(body, 250);
 	const previewParsed = useMemo(() => parseBody(previewBody), [previewBody]);
-	// The table blocks of the preview's text, to tell which one an "Edit table" button is on.
+	// The table blocks of the text (as last previewed), for the Table button to say "Edit table".
 	const previewTables = useMemo(
 		() => findTables(readFrontMatter(previewBody).rest),
 		[previewBody],
-	);
-	const editTable = useCallback(
-		(offset: number) => {
-			const index = previewTables.findIndex((t) => t.from === offset);
-			const found = findTables(text)[index];
-			if (found) setDialog({ kind: "table", found });
-		},
-		[previewTables, text],
 	);
 	const [caret, setCaret] = useState(-1);
 	useEffect(() => {
@@ -896,7 +887,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 										</ul>
 									</div>
 								)}
-								<Content body={previewBody} editor onEditTable={editTable} />
+								<Content body={previewBody} editor />
 							</section>
 						</div>
 					</div>

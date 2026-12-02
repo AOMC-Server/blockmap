@@ -41,8 +41,6 @@ export type MarkupContext = {
 	idPrefix?: string;
 	/** Show single line breaks in a paragraph as breaks, as feature popup text always did. */
 	preserveLineBreaks?: boolean;
-	/** In the editor's preview: opens the table editor for the `table` block that starts at this offset of the text. */
-	onEditTable?: (offset: number) => void;
 };
 
 /**
