@@ -47,6 +47,7 @@ export function usePageSearch(text: string, limit: number): PageSearch {
 	const q = text.trim();
 	const [answer, setAnswer] = useState<{
 		query: string;
+		limit: number;
 		items: WikiPageListItem[];
 		error: string | null;
 	} | null>(null);
@@ -56,11 +57,12 @@ export function usePageSearch(text: string, limit: number): PageSearch {
 		const abort = new AbortController();
 		const timer = setTimeout(() => {
 			searchPages(q, limit, abort.signal).then(
-				(items) => setAnswer({ query: q, items, error: null }),
+				(items) => setAnswer({ query: q, limit, items, error: null }),
 				(e: unknown) => {
 					if (abort.signal.aborted) return;
 					setAnswer({
 						query: q,
+						limit,
 						items: [],
 						error: e instanceof Error ? e.message : String(e),
 					});
@@ -74,7 +76,7 @@ export function usePageSearch(text: string, limit: number): PageSearch {
 	}, [q, limit]);
 
 	if (q === "") return { items: null, error: null, pending: false };
-	const current = answer?.query === q ? answer : null;
+	const current = answer?.query === q && answer.limit === limit ? answer : null;
 	return {
 		items: answer?.items ?? null,
 		error: current?.error ?? null,

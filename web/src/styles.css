@@ -4040,3 +4040,7 @@ a.player-name:hover .player-label {
 .player-wiki .page-link-row {
 	justify-content: flex-start;
 }
+
+.page-results .page-results-more {
+	margin-top: 4px;
+}

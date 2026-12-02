@@ -60,8 +60,9 @@ import { StyleControls } from "./StyleControls";
 /** Layers that are expanded in the list; kept when the panel is closed and reopened. */
 const openLayers = signal<Set<number>>(new Set());
 
-/** Most pages the search lists. */
-const PAGE_RESULTS = 8;
+/** The pages a search lists at first, and how many more each "More" adds. */
+const PAGE_RESULTS = 3;
+const MORE_PAGES = 10;
 
 /** Opens a wiki page. Until the map can show pages in its side panel, the page opens in the wiki. */
 const openPage = (slug: string) => openWikiPage(slug, null, true);
@@ -628,7 +629,15 @@ export function LayerPanel() {
 	const maxLayers = currentMap.value?.limits.maxLayersPerUser;
 	const layersFull = layerLimitReached.value;
 	const featureCount = matches.reduce((sum, m) => sum + m.features.length, 0);
-	const pages = usePageSearch(filtering ? query : "", PAGE_RESULTS);
+	const [shownPages, setShownPages] = useState(PAGE_RESULTS);
+	const searched = query.trim();
+	// A new search starts with the first few again.
+	useEffect(() => {
+		if (searched !== "") setShownPages(PAGE_RESULTS);
+	}, [searched]);
+	// One more than is shown is asked for, to know whether there are more.
+	const pages = usePageSearch(filtering ? query : "", shownPages + 1);
+	const morePages = (pages.items?.length ?? 0) > shownPages;
 
 	// The row's hover highlight must not outlive the list.
 	useEffect(() => () => hoverFeature(null), []);
@@ -715,7 +724,7 @@ export function LayerPanel() {
 					<h4 class="section-title">Pages</h4>
 					{pages.items && pages.items.length > 0 && (
 						<ul>
-							{pages.items.map((p) => (
+							{pages.items.slice(0, shownPages).map((p) => (
 								<li key={p.id}>
 									<button
 										type="button"
@@ -732,6 +741,16 @@ export function LayerPanel() {
 								</li>
 							))}
 						</ul>
+					)}
+					{morePages && (
+						<button
+							type="button"
+							class="btn small page-results-more"
+							disabled={pages.pending}
+							onClick={() => setShownPages((n) => n + MORE_PAGES)}
+						>
+							{pages.pending ? "Loading…" : "More"}
+						</button>
 					)}
 					{pages.error && <p class="error-text">{pages.error}</p>}
 					{pages.pending && (pages.items?.length ?? 0) === 0 && (
