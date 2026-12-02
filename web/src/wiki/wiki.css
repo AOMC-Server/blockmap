@@ -1533,6 +1533,7 @@ span.wiki-directive-error {
 .wiki-markup .wiki-table-tools {
 	position: sticky;
 	top: calc(var(--page-head-h, 62px) + var(--editor-bar-h, 40px) + 4px);
-	z-index: 3;
+	/* Above the page, below the title bar (1) and the editor bar (4): a table scrolling away takes its button under them. */
+	z-index: 0;
 	margin: 0 0 4px;
 }
