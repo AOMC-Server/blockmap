@@ -335,6 +335,8 @@
 	min-width: 0;
 	min-height: 0;
 	overflow-y: auto;
+	/* What sticks inside the preview (Edit table) stays under the page's title bar. */
+	isolation: isolate;
 	padding: 14px 18px;
 	background: var(--s1);
 }
