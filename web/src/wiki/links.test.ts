@@ -254,3 +254,31 @@ describe("isLibraryImage", () => {
 		).toBeNull();
 	});
 });
+
+describe("player links with a UUID", () => {
+	const uuid = "91ceb56f-4c48-4e21-b865-2b07d316950d";
+
+	test("the UUID of a player's address is in the target, and in its href", () => {
+		const target = classifyLink(
+			`/wiki/Player:Omil?uuid=${uuid}#builds`,
+			ORIGIN,
+		);
+		expect(target).toEqual({
+			kind: "wiki",
+			slug: "Player:Omil",
+			section: "builds",
+			uuid,
+		});
+		expect(targetHref(target as never)).toBe(
+			`/wiki/Player:Omil?uuid=${uuid}#builds`,
+		);
+	});
+
+	test("only a player's page takes one", () => {
+		expect(classifyLink(`/wiki/Spawn?uuid=${uuid}`, ORIGIN)).toEqual({
+			kind: "wiki",
+			slug: "Spawn",
+			section: null,
+		});
+	});
+});

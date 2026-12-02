@@ -8,6 +8,7 @@ import {
 	type PlayerFeature,
 	type PlayerFeatureRole,
 	parseRecentPlayers,
+	playerPageUrl,
 	withRecentPlayer,
 } from "./players";
 
@@ -211,5 +212,21 @@ describe("groupPlayerFeatures", () => {
 		expect(
 			groupPlayerFeatures({ ...opts, role: "owned", query: "feature 4" }),
 		).toEqual([]);
+	});
+});
+
+describe("playerPageUrl", () => {
+	test("a player with a name and UUID is addressed by both, with no lookup", () => {
+		expect(
+			playerPageUrl({
+				id: 3,
+				name: "Steve_01",
+				uuid: "8667ba71-b85a-4004-af54-457a9734eed8",
+			}),
+		).toBe("/wiki/Player:Steve_01?uuid=8667ba71-b85a-4004-af54-457a9734eed8");
+	});
+
+	test("with only an id, the id's address", () => {
+		expect(playerPageUrl({ id: 3 })).toBe("/players/3");
 	});
 });

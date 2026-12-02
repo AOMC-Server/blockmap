@@ -69,7 +69,7 @@ import { usePageExistence } from "./usePageExistence";
 import "./editor.css";
 
 type Choice =
-	| { kind: "link"; title: string }
+	| { kind: "link"; title: string; shown?: string }
 	| {
 			kind: "directive";
 			name: string;
@@ -307,19 +307,22 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 						),
 			]).then(([pages, players]) => {
 				if (stale) return;
-				const titles = [
+				// A player is linked with their UUID, so the link stays theirs through a rename.
+				const found: Choice[] = [
 					...(pages?.ok
 						? pages.body.pages
 								.filter((p) => !isPlayerTitle(p.title))
-								.map((p) => p.title)
+								.map((p) => ({ kind: "link" as const, title: p.title }))
 						: []),
 					...(players?.ok
-						? players.body.players.map((p) => `${PLAYER_PREFIX}${p.name}`)
+						? players.body.players.map((p) => ({
+								kind: "link" as const,
+								title: `${PLAYER_PREFIX}${p.name}?uuid=${p.uuid}`,
+								shown: `${PLAYER_PREFIX}${p.name}`,
+							}))
 						: []),
 				];
-				setChoices(
-					titles.slice(0, 8).map((title) => ({ kind: "link", title })),
-				);
+				setChoices(found.slice(0, 8));
 			});
 		}, 200);
 		return () => {
@@ -825,7 +828,7 @@ function EditorForm(props: { slug: string; page: WikiPage | null }) {
 												}}
 											>
 												{c.kind === "link" ? (
-													`[[${c.title}]]`
+													`[[${c.shown ?? c.title}]]`
 												) : (
 													<>
 														{`${":".repeat(c.colons)}${c.name}`}

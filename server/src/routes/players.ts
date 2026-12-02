@@ -761,7 +761,7 @@ export function playerRoutes(mojang: Mojang) {
 				summary: "Get a player's head",
 				description:
 					"The 8x8 face of the player's skin with the hat layer, as a PNG; a default face until the skin is known. Scale it up without smoothing.",
-				params: { id: "Player id" },
+				params: { id: "Player id, UUID or name:<name>" },
 				ok: { 200: "PNG image" },
 				fails: [404],
 			}),
@@ -769,7 +769,7 @@ export function playerRoutes(mojang: Mojang) {
 				const row = c.var.db
 					.select({ head: players.head, skinUrl: players.skinUrl })
 					.from(players)
-					.where(eq(players.id, parseId(c.req.param("id"))))
+					.where(playerKey(c.req.param("id")))
 					.get();
 				if (!row) return c.json({ error: "not found" }, 404);
 				const etag = `"${Bun.hash(row.skinUrl ?? "default").toString(36)}"`;

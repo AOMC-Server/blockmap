@@ -1497,3 +1497,14 @@ span.wiki-directive-error {
 	background: var(--well);
 	border-radius: var(--radius-sm);
 }
+
+/* A player's head beside a link to their page. */
+.wiki-markup a.wiki-link .wiki-link-head,
+.wiki-markup-inline a.wiki-link .wiki-link-head {
+	width: 1.1em;
+	height: 1.1em;
+	margin-right: 0.3em;
+	vertical-align: -0.17em;
+	image-rendering: pixelated;
+	border-radius: 2px;
+}

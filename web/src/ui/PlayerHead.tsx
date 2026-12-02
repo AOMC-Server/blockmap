@@ -2,7 +2,7 @@ import { parseQuickText, quickTextPlain } from "@blockmap/shared/quicktext";
 import { useMemo } from "preact/hooks";
 import { lookupHeadUrl, playerHeadUrl, playerPageUrl } from "../players";
 
-type Named = { name: string; nickname?: string | null };
+type Named = { name: string; nickname?: string | null; uuid?: string };
 
 /** How a player is called in words: their nickname, with their account name after it. */
 export function playerLabel(player: Named): string {

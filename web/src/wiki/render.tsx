@@ -8,6 +8,7 @@ import {
 } from "./links";
 import type { Content, DirectiveNode, NodeOf, Nodes } from "./mdast";
 import { isModifiedClick, navigate } from "./navigation";
+import { playerHeadUrl } from "./playerLinks";
 import { directiveComponent, directiveForm, getDirective } from "./registry";
 
 type Footnote = { number: number; refs: number };
@@ -93,6 +94,17 @@ function Anchor(props: {
 		e.preventDefault();
 		navigate(props.href);
 	};
+	// A link to a player's page has their head beside it.
+	// A head is asked for when the link names the player by UUID, or the page is known to exist
+	// (or nothing is checking): not for a name the map does not know.
+	const exists =
+		target.kind === "wiki" ? state.ctx.pageExists?.(target.slug) : undefined;
+	const player =
+		target.kind === "wiki" &&
+		!props.missing &&
+		(target.uuid || exists === true || state.ctx.pageExists === undefined)
+			? playerHeadUrl(target.slug, target.uuid)
+			: null;
 	return (
 		<a
 			href={props.href}
@@ -104,6 +116,20 @@ function Anchor(props: {
 			}
 			onClick={onClick}
 		>
+			{player !== null && (
+				<img
+					class="wiki-link-head"
+					src={player}
+					alt=""
+					width={16}
+					height={16}
+					loading="lazy"
+					onError={(e) => {
+						// Not a player the map knows: no head.
+						e.currentTarget.style.display = "none";
+					}}
+				/>
+			)}
 			{props.children}
 		</a>
 	);
@@ -113,6 +139,8 @@ function missing(target: InternalLinkTarget, state: RenderState): boolean {
 	return (
 		target.kind === "wiki" &&
 		target.slug !== "" &&
+		// A link that names the player by UUID is to them, which needs no asking.
+		!target.uuid &&
 		state.ctx.pageExists?.(target.slug) === false
 	);
 }
@@ -538,6 +566,7 @@ export function renderNode(node: Nodes, state: RenderState): ComponentChildren {
 				kind: "wiki",
 				slug: node.slug,
 				section: node.section,
+				...(node.uuid ? { uuid: node.uuid } : {}),
 			};
 			return (
 				<Anchor

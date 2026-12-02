@@ -1,5 +1,5 @@
 import { VIEWER_PATH } from "@blockmap/shared/legacyLink";
-import { slugKey, slugOf } from "@blockmap/shared/wiki";
+import { slugKey, slugOf, splitPlayerUuid } from "@blockmap/shared/wiki";
 
 /**
  * Where a link in wiki markup leads.
@@ -10,7 +10,13 @@ import { slugKey, slugOf } from "@blockmap/shared/wiki";
  * - `invalid`: not a link to follow (javascript:, data:, mailto:, a relative path, …).
  */
 export type LinkTarget =
-	| { kind: "wiki"; slug: string; section: string | null }
+	| {
+			kind: "wiki";
+			slug: string;
+			section: string | null;
+			/** For a player's page: who it is, from `?uuid=`; no lookup is needed to show it. */
+			uuid?: string;
+	  }
 	| { kind: "map"; url: string }
 	| { kind: "app"; path: string }
 	| { kind: "external"; href: string }
@@ -73,7 +79,13 @@ function wikiTarget(u: URL): LinkTarget | null {
 	const hash = u.hash.slice(1);
 	const section = hash === "" ? null : decode(hash);
 	if (hash !== "" && section === null) return INVALID;
-	return { kind: "wiki", slug, section: section === "" ? null : section };
+	const target: LinkTarget = {
+		kind: "wiki",
+		slug,
+		section: section === "" ? null : section,
+	};
+	const { uuid } = splitPlayerUuid(`${slug}${u.search}`);
+	return uuid ? { ...target, uuid } : target;
 }
 
 export function classifyLink(href: string, origin: string): LinkTarget {
@@ -115,7 +127,8 @@ export function targetHref(target: InternalLinkTarget): string {
 				: "";
 			if (target.slug === "") return hash || "#";
 			const path = encodeURIComponent(target.slug).replaceAll("%3A", ":");
-			return `/wiki/${path}${hash}`;
+			const query = target.uuid ? `?uuid=${target.uuid}` : "";
+			return `/wiki/${path}${query}${hash}`;
 		}
 		case "map":
 			return target.url;

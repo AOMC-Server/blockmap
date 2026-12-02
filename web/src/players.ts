@@ -1,6 +1,7 @@
 import type { FeatureType, Point } from "@blockmap/shared/features";
 import type { Player } from "@blockmap/shared/players";
 import { TYPE_LABEL } from "./featureInfo";
+import { playerHref } from "./wiki/route";
 
 export const playerHeadUrl = (id: number) => `/api/players/${id}/head.png`;
 
@@ -8,8 +9,19 @@ export const playerHeadUrl = (id: number) => `/api/players/${id}/head.png`;
 export const lookupHeadUrl = (uuid: string) =>
 	`/api/players/lookup/head.png?uuid=${encodeURIComponent(uuid)}`;
 
-export const playerPageUrl = (player: { id: number }) =>
-	`/players/${player.id}`;
+/**
+ * A player's page: `Player:<name>` with their UUID, so the address says who it is without asking
+ * the server (the UUID keeps it theirs through a rename). With only an id, the id's address, which
+ * the app resolves.
+ */
+export const playerPageUrl = (player: {
+	id: number;
+	name?: string;
+	uuid?: string;
+}) =>
+	player.name && player.uuid
+		? playerHref({ name: player.name, uuid: player.uuid })
+		: `/players/${player.id}`;
 
 /** The player of /players/<id or UUID>. */
 export const playerKeyFromPath = (path: string) =>

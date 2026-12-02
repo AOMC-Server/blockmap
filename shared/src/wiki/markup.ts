@@ -26,13 +26,17 @@ import { toString as nodeText } from "mdast-util-to-string";
 import { directive } from "micromark-extension-directive";
 import { gfm } from "micromark-extension-gfm";
 import { MAX_TITLE } from "./limits";
-import { slugKey, slugOf } from "./title";
+import { slugKey, slugOf, splitPlayerUuid } from "./title";
 
-/** `[[Target#Section|label]]`. `slug` is "" for a link to the same page (`[[#Section]]`). */
+/**
+ * `[[Target#Section|label]]`. `slug` is "" for a link to the same page (`[[#Section]]`). `uuid` is
+ * set for `[[Player:Name?uuid=…]]`: the player it means, whatever they are called now.
+ */
 export interface WikiLink extends Parent {
 	type: "wikiLink";
 	slug: string;
 	section: string | null;
+	uuid: string | null;
 	children: Text[];
 }
 
@@ -105,7 +109,12 @@ function pictureAttributes(parent: Parent) {
 
 export type Section = { anchor: string; title: string; depth: number };
 
-export type PageLink = { slug: string; section: string | null };
+export type PageLink = {
+	slug: string;
+	section: string | null;
+	/** Only for a link to a player's page that names the player by UUID. */
+	uuid?: string;
+};
 
 export type ParsedBody = {
 	properties: Record<string, string>;
@@ -179,8 +188,13 @@ function clean(text: string): string {
 
 function toWikiLink(inner: string): WikiLink | null {
 	const bar = inner.indexOf("|");
-	const target = bar < 0 ? inner : inner.slice(0, bar);
+	const written = bar < 0 ? inner : inner.slice(0, bar);
 	const given = bar < 0 ? "" : clean(inner.slice(bar + 1));
+	const at = written.indexOf("#");
+	// `Player:Name?uuid=…` before any `#section`.
+	const named = splitPlayerUuid(at < 0 ? written : written.slice(0, at));
+	const target = at < 0 ? named.title : named.title + written.slice(at);
+	const uuid = named.uuid;
 	const hash = target.indexOf("#");
 	const title = clean(hash < 0 ? target : target.slice(0, hash));
 	const sectionText = hash < 0 ? "" : clean(target.slice(hash + 1));
@@ -202,6 +216,7 @@ function toWikiLink(inner: string): WikiLink | null {
 		type: "wikiLink",
 		slug: title === "" ? "" : slugOf(title),
 		section,
+		uuid,
 		children: [{ type: "text", value: given || fallback }],
 	};
 }
@@ -347,7 +362,11 @@ function wikiPath(url: string): PageLink | null {
 	try {
 		const slug = slugOf(decodeURIComponent(m[1]!));
 		const section = m[2] ? decodeURIComponent(m[2]) : null;
-		return slug ? { slug, section } : null;
+		if (!slug) return null;
+		const uuid = splitPlayerUuid(
+			`${slug}${/\?[^#]*/.exec(url)?.[0] ?? ""}`,
+		).uuid;
+		return uuid ? { slug, section, uuid } : { slug, section };
 	} catch {
 		return null;
 	}
@@ -359,7 +378,10 @@ function extractLinks(tree: Root): PageLink[] {
 	walk(tree, (node) => {
 		let link: PageLink | null = null;
 		if (node.type === "wikiLink") {
-			if (node.slug) link = { slug: node.slug, section: node.section };
+			if (node.slug)
+				link = node.uuid
+					? { slug: node.slug, section: node.section, uuid: node.uuid }
+					: { slug: node.slug, section: node.section };
 		} else if (node.type === "link" || node.type === "definition") {
 			link = wikiPath(node.url);
 		}

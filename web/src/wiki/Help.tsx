@@ -43,7 +43,11 @@ const FORMATTING: { source: string; note?: string }[] = [
 	},
 	{
 		source: "[[Player:Steve_01]]",
-		note: "A link to a player's page; it shows their name. Every player has one, even before anyone writes it.",
+		note: "A link to a player's page, with their head; it shows their name. Every player has one, even before anyone writes it.",
+	},
+	{
+		source: "[[Player:Steve_01?uuid=8667ba71-b85a-4004-af54-457a9734eed8]]",
+		note: "The same, naming the player by UUID so that the link stays theirs if they change their name. The [[ suggestions write it this way.",
 	},
 	{
 		source: "[[Spawn Plaza#Overview]]",

@@ -24,9 +24,12 @@ import { usePageExistence } from "./usePageExistence";
 /** Every page a body, or one of its property values, links to. */
 function linkSlugs(parsed: ParsedBody): string[] {
 	return [
-		...parsed.links.map((l) => l.slug),
+		// A player named by UUID needs no lookup.
+		...parsed.links.filter((l) => !l.uuid).map((l) => l.slug),
 		...Object.values(parsed.properties).flatMap((v) =>
-			parseBody(v).links.map((l) => l.slug),
+			parseBody(v)
+				.links.filter((l) => !l.uuid)
+				.map((l) => l.slug),
 		),
 	];
 }

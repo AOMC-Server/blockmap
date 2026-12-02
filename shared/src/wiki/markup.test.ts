@@ -447,3 +447,46 @@ describe("links to players", () => {
 		expect(links.map((l) => l.children[0]?.value)).toEqual(["Steve_01", "her"]);
 	});
 });
+
+describe("player links with a UUID", () => {
+	const U = "91ceb56f-4c48-4e21-b865-2b07d316950d";
+
+	test("[[Player:Name?uuid=…]] is that player, shown by name, whatever they are called now", () => {
+		const tree = parseBody(
+			`See [[Player:Omil?uuid=${U}]] and [[Player:Omil?uuid=${U.replaceAll("-", "").toUpperCase()}#Builds|his builds]].`,
+		).tree;
+		const links = find(tree, "wikiLink") as unknown as {
+			slug: string;
+			section: string | null;
+			uuid: string | null;
+			children: { value: string }[];
+		}[];
+		expect(links.map((l) => l.slug)).toEqual(["Player:Omil", "Player:Omil"]);
+		expect(links.map((l) => l.uuid)).toEqual([U, U]);
+		expect(links.map((l) => l.section)).toEqual([null, "builds"]);
+		expect(links.map((l) => l.children[0]?.value)).toEqual([
+			"Omil",
+			"his builds",
+		]);
+	});
+
+	test("the UUID is kept in the links of the page, only for players", () => {
+		const parsed = parseBody(
+			`[[Player:Omil?uuid=${U}]] [[Spawn?uuid=${U}]] [x](/wiki/Player:Alex?uuid=${U})`,
+		);
+		expect(parsed.links).toEqual([
+			{ slug: "Player:Omil", section: null, uuid: U },
+			{ slug: `Spawn?uuid=${U}`, section: null },
+			{ slug: "Player:Alex", section: null, uuid: U },
+		]);
+	});
+
+	test("a link without one is as before, and a bad UUID stays part of the title", () => {
+		const links = find(
+			parseBody("[[Player:Omil]] [[Player:Omil?uuid=nope]]").tree,
+			"wikiLink",
+		) as unknown as { slug: string; uuid: string | null }[];
+		expect(links[0]).toMatchObject({ slug: "Player:Omil", uuid: null });
+		expect(links[1]?.uuid).toBeNull();
+	});
+});

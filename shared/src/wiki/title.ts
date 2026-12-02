@@ -8,6 +8,30 @@ const SPECIAL = /^special:/i;
 export const PLAYER_PREFIX = "Player:";
 const PLAYER = /^player:/i;
 
+/**
+ * `Player:Name?uuid=…` as written in a link: who it is, whatever the name says now. The UUID may
+ * be written with or without dashes; it comes back dashed and lowercase.
+ */
+const UUID_SUFFIX =
+	/\?uuid=([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})\s*$/i;
+
+/** A link target with its `?uuid=…` taken off, when it is a player's page; the target as given otherwise. */
+export function splitPlayerUuid(target: string): {
+	title: string;
+	uuid: string | null;
+} {
+	const m = UUID_SUFFIX.exec(target);
+	const rest = m ? target.slice(0, m.index) : target;
+	if (!m || !PLAYER.test(rest.trim())) return { title: target, uuid: null };
+	const hex = (m[1] ?? "").replaceAll("-", "").toLowerCase();
+	const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+	return { title: rest, uuid };
+}
+
+/** The key a link to a player's page is looked up by: the slug, with the UUID when it has one. */
+export const linkKey = (slug: string, uuid?: string | null): string =>
+	uuid ? `${slug}?uuid=${uuid}` : slug;
+
 /** Whether a title is in the players' namespace. */
 export const isPlayerTitle = (title: string): boolean =>
 	PLAYER.test(normalizeTitle(title));
