@@ -226,3 +226,13 @@ export async function wikitextToMarkdown(wikitext: string): Promise<string> {
 	if (code !== 0) throw new Error(`pandoc failed: ${err.trim()}`);
 	return finishMarkdown(out);
 }
+
+/**
+ * The player an infobox page is about, or null when it is not a player page: wikitext with a
+ * `{{Infobox player …}}` template, named by its `username` field (else by the page's title).
+ */
+export function infoboxPlayer(wikitext: string, title: string): string | null {
+	if (!/\{\{\s*Infobox[ _]player\b/i.test(wikitext)) return null;
+	const name = /\|\s*username\s*=\s*([^\n|}]+)/i.exec(wikitext)?.[1]?.trim();
+	return name || title;
+}

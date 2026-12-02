@@ -4,7 +4,12 @@ import { insertPageRevision } from "../server/src/pages";
 import * as paths from "../server/src/paths";
 import { cleanupTempDirs, makeTempDir } from "../server/test/helpers";
 import { importWiki, type Source } from "./import-miraheze";
-import { convertTitle, finishMarkdown, isRedirect } from "./lib/mediawiki";
+import {
+	convertTitle,
+	finishMarkdown,
+	infoboxPlayer,
+	isRedirect,
+} from "./lib/mediawiki";
 
 afterAll(cleanupTempDirs);
 
@@ -119,6 +124,58 @@ describe("front page", () => {
 	});
 });
 
+describe("player pages", () => {
+	test("an infobox page becomes the player's own page and is purged with the import", async () => {
+		const dir = setup();
+		const mojang = {
+			byName: async (name: string) => ({
+				uuid: "8667ba71-b85a-4004-af54-457a9734eed8",
+				name,
+				skinUrl: null,
+			}),
+			byUuid: async () => null,
+			skin: async () => Buffer.alloc(0),
+		};
+		const withInfobox: Source = {
+			...source,
+			listPages: async () => ["Zed page"],
+			history: async (title, namespace) => ({
+				title,
+				namespace,
+				revisions: [
+					{
+						timestamp: T0,
+						user: "Zed",
+						comment: "",
+						body: "{{Infobox player\n|username = Zed_01\n}}\nHi",
+					},
+				],
+			}),
+		};
+		const report = await importWiki(
+			{ ...opts(dir), detectPlayers: true, mojang },
+			withInfobox,
+		);
+		expect(report.skipped).toEqual([]);
+		const db = createDb(paths.dbFile(dir));
+		const row = db.$client
+			.query<{ slug: string }, []>(
+				"SELECT c.slug FROM players p JOIN page_current c ON c.page_id = p.page_id",
+			)
+			.get();
+		expect(row?.slug).toBe("Player:Zed_01");
+		db.$client.close();
+
+		const purged = await importWiki({ ...opts(dir), purge: true }, withInfobox);
+		expect(purged.purged?.pagesDeleted).toBe(1);
+		const after = createDb(paths.dbFile(dir));
+		expect(
+			after.$client.query("SELECT 1 FROM page_revisions").all().length,
+		).toBe(0);
+		after.$client.close();
+	});
+});
+
 describe("purging an import", () => {
 	test("removes imported revisions, keeps native edits, and re-imports cleanly", async () => {
 		const dir = setup();
@@ -158,6 +215,13 @@ describe("mediawiki conversion helpers", () => {
 	test("titles", () => {
 		expect(convertTitle("Docs/Setup_guide")).toBe("Docs - Setup guide");
 		expect(convertTitle("A [b]")).toBe("A b");
+	});
+	test("infobox players", () => {
+		expect(
+			infoboxPlayer("{{Infobox player\n|username = Bob\n}}", "Bobby"),
+		).toBe("Bob");
+		expect(infoboxPlayer("{{infobox_player}}", "Bobby")).toBe("Bobby");
+		expect(infoboxPlayer("{{Infobox farm}}", "X")).toBeNull();
 	});
 	test("redirects", () => {
 		expect(isRedirect("#redirect [[A]]")).toBe(true);

@@ -149,6 +149,88 @@ describe("nicknames", () => {
 	});
 });
 
+describe("moving a page to a player", () => {
+	test("renames an ordinary page to Player:<name>, keeping history, and links it", async () => {
+		const t = await bootTiles();
+		const id = addPlayer(t, "Steve", UUID_A);
+		await call(t, t.mod, "POST", "/api/wiki/pages", {
+			title: "Steve the builder",
+			body: "Builds bridges.",
+		});
+		const moved = await call(t, t.mod, "POST", `/api/players/${id}/page/move`, {
+			slug: "Steve the builder",
+		});
+		expect(moved.status).toBe(200);
+		expect(moved.body.slug).toBe("Player:Steve");
+
+		const page = await call(t, null, "GET", "/api/wiki/pages/Player:Steve");
+		expect(page.status).toBe(200);
+		const history = await call(
+			t,
+			null,
+			"GET",
+			"/api/wiki/pages/Player:Steve/history",
+		);
+		expect(history.body.revisions.length).toBe(2);
+		const old = await call(t, null, "GET", "/api/wiki/pages/Steve_the_builder");
+		expect(old.body.slug ?? old.body.currentSlug).toBe("Player:Steve");
+		const player = await call(t, null, "GET", `/api/players/${id}`);
+		expect(player.body.player.page.slug).toBe("Player:Steve");
+
+		const again = await call(t, t.mod, "POST", `/api/players/${id}/page/move`, {
+			slug: "Steve the builder",
+		});
+		expect(again.status).toBe(200);
+	});
+
+	test("refused when the player already has a page, or it is another player's", async () => {
+		const t = await bootTiles();
+		const steve = addPlayer(t, "Steve", UUID_A);
+		const alex = addPlayer(t, "Alex", UUID_B);
+		await call(t, t.mod, "POST", `/api/players/${steve}/page`);
+		await call(t, t.mod, "POST", "/api/wiki/pages", {
+			title: "Alex notes",
+			body: "x",
+		});
+		const taken = await call(
+			t,
+			t.mod,
+			"POST",
+			`/api/players/${steve}/page/move`,
+			{ slug: "Alex notes" },
+		);
+		expect(taken.status).toBe(409);
+		const other = await call(
+			t,
+			t.mod,
+			"POST",
+			`/api/players/${alex}/page/move`,
+			{ slug: "Player:Steve" },
+		);
+		expect(other.status).toBe(409);
+		const missing = await call(
+			t,
+			t.mod,
+			"POST",
+			`/api/players/${alex}/page/move`,
+			{ slug: "Nope" },
+		);
+		expect(missing.status).toBe(404);
+		const editor = await call(
+			t,
+			t.editor,
+			"POST",
+			`/api/players/${alex}/page/move`,
+			{ slug: "Alex notes" },
+		);
+		expect(editor.status).toBe(403);
+		const anon = await call(t, null, "POST", `/api/players/${alex}/page/move`, {
+			slug: "Alex notes",
+		});
+		expect(anon.status).toBe(401);
+	});
+});
+
 describe("links to players", () => {
 	test("Player:<name> of a known player exists even with no text, and is not wanted", async () => {
 		const t = await bootTiles();

@@ -4,12 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createDb, runMigrations } from "../server/src/db/client";
+import { createMojang, type Mojang } from "../server/src/mojang";
 import {
 	createPage,
 	insertPageRevision,
 	purgeImport,
 } from "../server/src/pages";
 import * as paths from "../server/src/paths";
+import { addPlayer, movePageToPlayer } from "../server/src/players";
 import {
 	MAX_COMMENT,
 	MAX_PAGE_BODY,
@@ -22,6 +24,7 @@ import {
 	convertTitle,
 	fetchHistory,
 	fetchMainPage,
+	infoboxPlayer,
 	isRedirect,
 	listPages,
 	type SourcePage,
@@ -38,6 +41,10 @@ const HELP = `Imports the pages of a MediaWiki site (such as a Miraheze wiki) wi
                       revisions to an existing user of this map
   --only <title>      import just this page (repeatable)
   --raw               keep the wikitext instead of converting it to Markdown (no pandoc needed)
+  --detect-players    pages with an {{Infobox player}} become the player's own page (Player:<name>);
+                      the name is looked up with Mojang, so this needs the network
+  --player-pages <f>  JSON {"Source page": "MinecraftName"} of pages to make player pages
+                      (also fixes pages --detect-players got wrong)
   --home              make the site's main page the front page (default: only when none is set)
   --purge             delete everything earlier imports of this site added, then stop
   --reimport          purge, then import again
@@ -69,6 +76,10 @@ type Options = {
 	dryRun: boolean;
 	/** Make the site's main page the front page even when one is set. */
 	home?: boolean;
+	detectPlayers?: boolean;
+	/** Source page title → Minecraft name. */
+	playerPages?: Record<string, string>;
+	mojang?: Mojang;
 	purge?: boolean;
 	reimport?: boolean;
 	log?: (line: string) => void;
@@ -131,6 +142,7 @@ export async function importWiki(
 					titles.push({ title, ns });
 		log(`${titles.length} pages to read`);
 
+		const detected: Record<string, string> = {};
 		const authorFor = new Map<string, string>();
 		const resolveAuthor = (name: string | null, at: number): string => {
 			const shown = name ?? "Hidden user";
@@ -165,6 +177,11 @@ export async function importWiki(
 			if (!last || isRedirect(last.body ?? "")) {
 				report.skipped.push(`${page.title}: redirect or no readable text`);
 				continue;
+			}
+
+			if (opts.detectPlayers) {
+				const name = infoboxPlayer(last.body ?? "", page.title);
+				if (name) detected[title] = name;
 			}
 
 			const prepared: {
@@ -273,6 +290,49 @@ export async function importWiki(
 			}
 		}
 
+		const mojang = opts.mojang ?? createMojang();
+		const playerNames = new Map<string, string>();
+		for (const [t, n] of Object.entries(detected)) playerNames.set(t, n);
+		for (const [t, n] of Object.entries(opts.playerPages ?? {}))
+			playerNames.set(convertTitle(t), n);
+		for (const [title, name] of playerNames) {
+			try {
+				const profile = await mojang.byName(name);
+				if (!profile) {
+					report.skipped.push(`${title}: no Minecraft account named ${name}`);
+					continue;
+				}
+				const { player } = await addPlayer(db, mojang, profile, null);
+				const row = db.$client
+					.query<
+						{ id: number; name: string; page_id: number | null },
+						[number]
+					>("SELECT id, name, page_id FROM players WHERE id = ?")
+					.get(player.id);
+				if (!row) continue;
+				const moved = movePageToPlayer(
+					db,
+					importAuthor(db, importSource),
+					{ id: row.id, name: row.name, pageId: row.page_id },
+					title,
+				);
+				if (!moved.ok) {
+					report.skipped.push(`${title} → ${name}: ${moved.error}`);
+					continue;
+				}
+				if (moved.save)
+					db.$client.run(
+						"UPDATE page_revisions SET import_source = ? WHERE id = ?",
+						[importSource, moved.save.revision.id],
+					);
+				log(`${title} is now ${name}'s player page`);
+			} catch (err) {
+				report.skipped.push(
+					`${title} → ${name}: ${err instanceof Error ? err.message : err}`,
+				);
+			}
+		}
+
 		const main = await source.mainPage?.();
 		if (main) {
 			const row = db.$client
@@ -307,6 +367,8 @@ if (import.meta.main) {
 			only: { type: "string", multiple: true },
 			raw: { type: "boolean", default: false },
 			home: { type: "boolean", default: false },
+			"detect-players": { type: "boolean", default: false },
+			"player-pages": { type: "string" },
 			purge: { type: "boolean", default: false },
 			reimport: { type: "boolean", default: false },
 			"dry-run": { type: "boolean", default: false },
@@ -340,6 +402,13 @@ if (import.meta.main) {
 				raw: values.raw as boolean,
 				dryRun: values["dry-run"] as boolean,
 				home: values.home as boolean,
+				detectPlayers: values["detect-players"] as boolean,
+				playerPages: values["player-pages"]
+					? (JSON.parse(readFileSync(values["player-pages"], "utf8")) as Record<
+							string,
+							string
+						>)
+					: {},
 				purge: values.purge as boolean,
 				reimport: values.reimport as boolean,
 				log: console.log,
@@ -355,4 +424,14 @@ if (import.meta.main) {
 		console.error(err instanceof Error ? err.message : err);
 		process.exit(1);
 	}
+}
+
+/** The placeholder user that the "moved to a player page" revisions are attributed to. */
+function importAuthor(db: ReturnType<typeof createDb>, source: string): string {
+	const id = `${source}:Importer`;
+	db.$client.run(
+		"INSERT OR IGNORE INTO users (id, username, created_at, last_login_at) VALUES (?, 'Importer', ?, ?)",
+		[id, Date.now(), Date.now()],
+	);
+	return id;
 }

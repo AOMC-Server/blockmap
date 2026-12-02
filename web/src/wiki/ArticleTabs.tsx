@@ -1,11 +1,16 @@
 import { Modal } from "@aomc-server/block-ui";
+import type { Player } from "@blockmap/shared/players";
+import { isPlayerTitle } from "@blockmap/shared/wiki";
 import type { WikiPage } from "@blockmap/shared/wikiApi";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { deletePage, setHomePage } from "./actions";
-import { useWikiHome, wikiOwner, wikiWritable } from "./data";
+import { PlayerHead } from "../ui/PlayerHead";
+import { PlayerSearch } from "../ui/PlayerPicker";
+import { deletePage, movePageToPlayer, setHomePage } from "./actions";
+import { useWikiHome, wikiModerator, wikiOwner, wikiWritable } from "./data";
 import { openLinkDialog } from "./dialogs";
 import { WikiLink } from "./Frame";
+import { navigate } from "./navigation";
 import { pageHref } from "./route";
 
 export type ArticleView = "read" | "edit" | "history";
@@ -58,6 +63,7 @@ function PageMenu(props: { page: WikiPage }) {
 	const { page } = props;
 	const ref = useRef<HTMLDetailsElement>(null);
 	const [deleting, setDeleting] = useState(false);
+	const [moving, setMoving] = useState(false);
 	const owner = wikiOwner.value;
 	const writable = wikiWritable.value;
 	const live = !page.deleted;
@@ -79,7 +85,9 @@ function PageMenu(props: { page: WikiPage }) {
 	const canLink = writable && live;
 	const canHome = owner && live;
 	const canDelete = page.canDelete && writable && live;
-	if (!canLink && !canHome && !canDelete) return null;
+	const canMove =
+		wikiModerator.value && writable && live && !isPlayerTitle(page.title);
+	if (!canLink && !canHome && !canDelete && !canMove) return null;
 
 	return (
 		<>
@@ -114,6 +122,18 @@ function PageMenu(props: { page: WikiPage }) {
 							{isHome ? "Remove as home page" : "Set as home page"}
 						</button>
 					)}
+					{canMove && (
+						<button
+							type="button"
+							class="plain"
+							onClick={() => {
+								close();
+								setMoving(true);
+							}}
+						>
+							Make a player's page…
+						</button>
+					)}
 					{canDelete && (
 						<button
 							type="button"
@@ -128,6 +148,9 @@ function PageMenu(props: { page: WikiPage }) {
 					)}
 				</div>
 			</details>
+			{moving && (
+				<MoveToPlayerDialog page={page} onClose={() => setMoving(false)} />
+			)}
 			{deleting && (
 				<DeleteDialog slug={page.slug} onClose={() => setDeleting(false)} />
 			)}
@@ -170,6 +193,68 @@ export function DeleteDialog(props: { slug: string; onClose: () => void }) {
 					onClick={submit}
 				>
 					Delete page
+				</button>
+				<span class="spacer" />
+				<button type="button" class="btn" onClick={props.onClose}>
+					Cancel
+				</button>
+			</div>
+		</Modal>
+	);
+}
+
+/** Picks the player whose page this page becomes: it is renamed to Player:<name>, keeping its history. */
+function MoveToPlayerDialog(props: { page: WikiPage; onClose: () => void }) {
+	const [player, setPlayer] = useState<Player | null>(null);
+	const [busy, setBusy] = useState(false);
+	const submit = async () => {
+		if (!player) return;
+		setBusy(true);
+		const slug = await movePageToPlayer(props.page.slug, player.id);
+		setBusy(false);
+		if (slug) {
+			props.onClose();
+			navigate(pageHref(slug));
+		}
+	};
+	return (
+		<Modal title="Make a player's page" onClose={props.onClose}>
+			<p>
+				“{props.page.title}” is renamed to <code>Player:&lt;name&gt;</code> and
+				becomes the page of the player you pick, with its history, authors and
+				links. The old title keeps leading to it. A player has one page, and a
+				page of another player can't be taken over.
+			</p>
+			{player ? (
+				<div class="player-chips">
+					<span class="chip player-chip">
+						<PlayerHead player={player} size={18} />
+						<span class="player-chip-name">{player.name}</span>
+						<button
+							type="button"
+							class="plain player-chip-remove"
+							aria-label={`Remove ${player.name}`}
+							onClick={() => setPlayer(null)}
+						>
+							×
+						</button>
+					</span>
+				</div>
+			) : (
+				<PlayerSearch
+					label="Player"
+					placeholder="Search players"
+					onPick={setPlayer}
+				/>
+			)}
+			<div class="modal-actions">
+				<button
+					type="button"
+					class="btn"
+					disabled={busy || player === null}
+					onClick={submit}
+				>
+					Make player's page
 				</button>
 				<span class="spacer" />
 				<button type="button" class="btn" onClick={props.onClose}>

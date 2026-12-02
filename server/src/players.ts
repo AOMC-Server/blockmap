@@ -1,13 +1,20 @@
 import type { Player, PlayerRef } from "@blockmap/shared";
-import { asc, eq, inArray, lt } from "drizzle-orm";
+import { playerTitle } from "@blockmap/shared/wiki";
+import { and, asc, eq, inArray, lt, ne } from "drizzle-orm";
 import type { Db } from "./db/client";
-import { featurePlayers, players } from "./db/schema";
+import {
+	featurePlayers,
+	pageCurrent,
+	pageRevisions,
+	players,
+} from "./db/schema";
 import {
 	headFromSkin,
 	type Mojang,
 	type MojangProfile,
 	MojangUnavailable,
 } from "./mojang";
+import { findPageBySlug, insertPageRevision, type SaveResult } from "./pages";
 
 type PlayerRow = typeof players.$inferSelect;
 
@@ -219,4 +226,88 @@ export function createPlayerRefresher(db: Db, mojang: Mojang) {
 			timer = undefined;
 		},
 	};
+}
+
+export type MoveResult =
+	| { ok: true; save: (SaveResult & { ok: true }) | null; slug: string }
+	| { ok: false; status: 404 | 409; error: string; slug?: string };
+
+/**
+ * Makes an ordinary wiki page the player's own page: it is renamed to `Player:<name>` (keeping its
+ * history, authors and links, and the old title leads to it) and linked to the player. `save` is the
+ * revision that renamed it, or null when it already was the player's page.
+ */
+export function movePageToPlayer(
+	db: Db,
+	userId: string,
+	player: Pick<PlayerRow, "id" | "name" | "pageId">,
+	pageSlug: string,
+): MoveResult {
+	return db.transaction((tx) => {
+		const found = findPageBySlug(tx, pageSlug);
+		if (!found || found.row.deleted)
+			return { ok: false, status: 404, error: "no such page" } as const;
+		const { pageId, slug } = found.row;
+		if (
+			player.pageId === pageId &&
+			found.row.title === playerTitle(player.name)
+		)
+			return { ok: true, save: null, slug } as const;
+
+		const owner = tx
+			.select({ name: players.name })
+			.from(players)
+			.where(and(eq(players.pageId, pageId), ne(players.id, player.id)))
+			.get();
+		if (owner)
+			return {
+				ok: false,
+				status: 409,
+				error: `the page is already ${owner.name}'s page`,
+				slug,
+			} as const;
+		const hasPage = player.pageId
+			? tx
+					.select({ pageId: pageCurrent.pageId })
+					.from(pageCurrent)
+					.where(
+						and(
+							eq(pageCurrent.pageId, player.pageId),
+							eq(pageCurrent.deleted, false),
+						),
+					)
+					.get()
+			: undefined;
+		if (hasPage)
+			return {
+				ok: false,
+				status: 409,
+				error: `${player.name} already has a page`,
+			} as const;
+
+		const body =
+			tx
+				.select({ body: pageRevisions.body })
+				.from(pageRevisions)
+				.where(eq(pageRevisions.id, found.row.revisionId))
+				.get()?.body ?? "";
+		const save = insertPageRevision(tx, pageId, userId, {
+			title: playerTitle(player.name),
+			body,
+			comment: `Moved from “${found.row.title}” to ${player.name}'s player page`,
+			player: true,
+		});
+		if (!save.ok)
+			return {
+				ok: false,
+				status: 409,
+				error: "the title of the player's page is taken",
+				...(save.status === 409 ? { slug: save.slug } : {}),
+			} as const;
+		tx.update(players)
+			.set({ pageId, pageSection: null })
+			.where(eq(players.id, player.id))
+			.run();
+		return { ok: true, save, slug: save.slug } as const;
+	});
 }

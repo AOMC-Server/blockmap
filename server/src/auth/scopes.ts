@@ -26,6 +26,7 @@ const WRITE_SCOPES: [RegExp, TokenScope][] = [
 	[/^\/api\/wiki(\/.*)?$/, "wiki"],
 	[/^\/api\/players\/?$/, "features"],
 	[/^\/api\/players\/[^/]+\/page\/?$/, "wiki"],
+	[/^\/api\/players\/[^/]+\/page\/move\/?$/, "moderate"],
 	[/^\/api\/players\/[^/]+(\/refresh)?\/?$/, "moderate"],
 	// Revoking: layer invites need `features`; map invites need an owner, which needs `manage`.
 	[/^\/api\/invites\/\d+\/?$/, "features"],

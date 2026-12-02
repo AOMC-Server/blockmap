@@ -78,3 +78,23 @@ export async function revertPage(
 	reloadWiki();
 	return res.body;
 }
+
+/** Makes an ordinary page a player's own page, `Player:<name>` (moderators). Answers its new slug. */
+export async function movePageToPlayer(
+	slug: string,
+	playerId: number,
+): Promise<string | null> {
+	const res = await attempt(() =>
+		api.api.players[":id"].page.move.$post({
+			param: { id: String(playerId) },
+			json: { slug },
+		}),
+	);
+	if (!res.ok) {
+		showNotice(res.error, "error");
+		return null;
+	}
+	showNotice("The page is now the player's page.");
+	reloadWiki();
+	return res.body.slug;
+}

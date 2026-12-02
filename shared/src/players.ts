@@ -103,6 +103,11 @@ export const createPlayerSchema = z.object({
 	uuid: uuidSchema,
 });
 
+/** The wiki page to make a player's own. */
+export const movePlayerPageSchema = z.object({
+	slug: pageLinkSchema.shape.slug,
+});
+
 /** Changes to a player: its link to a wiki page, its nickname. Each one is optional. */
 export const updatePlayerSchema = z.object({
 	page: z.optional(

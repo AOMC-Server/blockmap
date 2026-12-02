@@ -3,6 +3,7 @@ import {
 	isUuid,
 	type LineGeometry,
 	linePaths,
+	movePlayerPageSchema,
 	normalizeUuid,
 	type Point,
 	playerLookupQuerySchema,
@@ -51,7 +52,13 @@ import {
 	canViewLayer,
 	effectiveLayerRole,
 } from "../permissions";
-import { addPlayer, playersById, refreshPlayer, toPlayer } from "../players";
+import {
+	addPlayer,
+	movePageToPlayer,
+	playersById,
+	refreshPlayer,
+	toPlayer,
+} from "../players";
 import type { AppEnv } from "../types";
 import { validate } from "../validate";
 import { parseId } from "./util";
@@ -707,6 +714,44 @@ export function playerRoutes(mojang: Mojang) {
 						409,
 					);
 				return c.json({ slug: out.slug }, out.status);
+			},
+		)
+		.post(
+			"/:id/page/move",
+			doc({
+				tag: "Players",
+				summary: "Make a wiki page a player's page",
+				description:
+					"Moderators; a token needs the `wiki` scope and `moderate`. Renames the existing page `slug` (title, slug or an old name) to `Player:<name>` and links it to the player. Its history, authors and links stay, and the old title leads to the page. 409 if the player already has a page, the page is another player's, or the new title is taken; 404 if the player or page does not exist. Answers `{slug}`.",
+				params: { id: "Player id, UUID or name:<name>" },
+				fails: [400, 403, 404, 409, 429],
+				login: true,
+			}),
+			requireUser,
+			validate("json", movePlayerPageSchema),
+			(c) => {
+				const { db, role } = c.var;
+				const user = userOf(c);
+				if (!canModerate(role)) return c.json({ error: "forbidden" }, 403);
+				const player = db
+					.select()
+					.from(players)
+					.where(playerKey(c.req.param("id")))
+					.get();
+				if (!player) return c.json({ error: "not found" }, 404);
+				const out = movePageToPlayer(
+					db,
+					user.id,
+					player,
+					c.req.valid("json").slug,
+				);
+				if (!out.ok)
+					return c.json(
+						{ error: out.error, ...(out.slug ? { slug: out.slug } : {}) },
+						out.status,
+					);
+				if (out.save) announcePage(c, pageEvent(out.save));
+				return c.json({ slug: out.slug });
 			},
 		)
 		.get(
