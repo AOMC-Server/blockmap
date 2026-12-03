@@ -7,6 +7,7 @@ import { openAPIRouteHandler } from "hono-openapi";
 import { asyncApiDocument } from "./asyncapi";
 import { isRead, roleCap, scopeMiddleware } from "./auth/scopes";
 import { authMiddleware } from "./auth/session";
+import { compression } from "./compression";
 import type { Db } from "./db/client";
 import { docsRoutes } from "./docs";
 import type { Env } from "./env";
@@ -76,6 +77,8 @@ export function createApp({ db, env, services, fetch: fetchFn }: AppDeps) {
 			await next();
 		})
 		.use(services.traffic.middleware)
+		// Inside the traffic count, so it counts the bytes that are sent.
+		.use(compression)
 		.use((c, next) => (isUpload(c.req.path) ? next() : jsonLimit(c, next)))
 		// Registered before auth: blobs and tiles are public and need no user lookup.
 		.route("/blobs", blobRoutes)

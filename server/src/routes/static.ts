@@ -101,6 +101,8 @@ export function staticRoutes(distDir: string) {
 			"*",
 			serveStatic({
 				root,
+				// The build writes .br and .gz next to the files that compress well.
+				precompressed: true,
 				onFound: (path, c) => {
 					if (path.includes("/assets/")) {
 						c.header("Cache-Control", IMMUTABLE);
