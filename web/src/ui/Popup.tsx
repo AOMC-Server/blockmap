@@ -136,188 +136,192 @@ export function Popup() {
 				role="dialog"
 				aria-label={featureTitle(feature)}
 			>
-				<button
-					type="button"
-					class="btn small close popup-close"
-					aria-label="Close"
-					onClick={() => (popup.value = null)}
-				>
-					×
-				</button>
-				<h3 class={`dye-${dye}`}>
-					<Banner dye={dye} />
-					{featureTitle(feature)}
-				</h3>
-				<div class="popup-meta">
-					<span class="popup-kind">
-						{TYPE_LABEL[feature.type]} · {home ? home.name : "another layer"}
-						{alsoIn.length > 0 && ` · also in ${alsoIn.join(", ")}`}
-					</span>
+				<div class="popup-header">
 					<button
 						type="button"
-						class="plain popup-coords"
-						title="Copy coordinates (x, z)"
-						onClick={() =>
-							void copyText(
-								`${spot.x}, ${spot.z}`,
-								`Copied ${spot.x}, ${spot.z}`,
-							)
-						}
+						class="btn small close popup-close"
+						aria-label="Close"
+						onClick={() => (popup.value = null)}
 					>
-						{spot.x}, {spot.z}
+						×
 					</button>
+					<h3 class={`dye-${dye}`}>
+						<Banner dye={dye} />
+						<span>{featureTitle(feature)}</span>
+					</h3>
 				</div>
-				{!passesFilter(feature) && (
-					<p class="popup-note">Hidden by your filter</p>
-				)}
-				{(feature.owner || feature.builders.length > 0) && (
-					<div class="popup-players">
-						{feature.owner && (
-							<span class="popup-owner">
-								{soleBuilderIsOwner ? "Owned/built by" : "Owned by"}{" "}
-								<PlayerLink player={feature.owner} newTab={embed.value} />
-							</span>
-						)}
-						{feature.builders.length > 0 && !soleBuilderIsOwner && (
-							<span class="popup-builders">
-								Built by
-								{feature.builders.map((b) => (
-									<a
-										key={b.id}
-										class="popup-builder"
-										href={playerPageUrl(b)}
-										target={embed.value ? "_blank" : undefined}
-										rel={embed.value ? "noopener" : undefined}
-									>
-										<PlayerHead player={b} size={20} />
-									</a>
-								))}
-							</span>
-						)}
-					</div>
-				)}
-				{(stats.length !== undefined || stats.area !== undefined) && (
-					<p class="popup-stats">
-						{stats.length !== undefined && (
-							<span>Length: {formatBlocks(stats.length)} blocks</span>
-						)}
-						{stats.perimeter !== undefined && (
-							<span>Perimeter: {formatBlocks(stats.perimeter)} blocks</span>
-						)}
-						{stats.area !== undefined && (
-							<span>Area: {formatBlocks(stats.area)} blocks²</span>
-						)}
-					</p>
-				)}
-				{page ? (
-					<PagePreview page={page} />
-				) : (
-					feature.popup && <PopupText text={feature.popup} />
-				)}
-				<div class="popup-footer">
-					{page && !page.deleted && (
-						<div class="popup-actions">
-							<ReadPage page={page} name={feature.name} />
-						</div>
-					)}
-					{editable && !page && (
-						<div class="popup-actions">
-							<button
-								type="button"
-								class="btn small popup-wiki"
-								title="Make a wiki page from this feature's text, and link the feature to it"
-								onClick={() =>
-									void createPageForFeature(feature.id, feature.name)
-								}
-							>
-								Create wiki page
-							</button>
-						</div>
-					)}
-					<div class="popup-actions">
+				<div class="popup-content">
+					<div class="popup-meta">
+						<span class="popup-kind">
+							{TYPE_LABEL[feature.type]} · {home ? home.name : "another layer"}
+							{alsoIn.length > 0 && ` · also in ${alsoIn.join(", ")}`}
+						</span>
 						<button
 							type="button"
-							class="btn small"
-							title="Copy a link that opens the map at this feature"
-							onClick={() => {
-								const dim = dimSlug.value;
-								if (!dim) return;
-								const url = featureMapUrl({
-									id: feature.id,
-									dimension: dim,
-									center: [spot.x, spot.z],
-								});
-								void copyText(`${location.origin}${url}`, "Link copied");
-							}}
-						>
-							Copy link
-						</button>
-						<button
-							type="button"
-							class="btn small"
-							title="Copy as a Xaero's Minimap waypoint to paste in Minecraft chat"
+							class="plain popup-coords"
+							title="Copy coordinates (x, z)"
 							onClick={() =>
-								copyWaypoint({ name: feature.name, ...spot, color: dye })
+								void copyText(
+									`${spot.x}, ${spot.z}`,
+									`Copied ${spot.x}, ${spot.z}`,
+								)
 							}
 						>
-							Copy waypoint
+							{spot.x}, {spot.z}
 						</button>
-						{!embed.value && (
+					</div>
+					{!passesFilter(feature) && (
+						<p class="popup-note">Hidden by your filter</p>
+					)}
+					{(feature.owner || feature.builders.length > 0) && (
+						<div class="popup-players">
+							{feature.owner && (
+								<span class="popup-owner">
+									{soleBuilderIsOwner ? "Owned/built by" : "Owned by"}{" "}
+									<PlayerLink player={feature.owner} newTab={embed.value} />
+								</span>
+							)}
+							{feature.builders.length > 0 && !soleBuilderIsOwner && (
+								<span class="popup-builders">
+									Built by
+									{feature.builders.map((b) => (
+										<a
+											key={b.id}
+											class="popup-builder"
+											href={playerPageUrl(b)}
+											target={embed.value ? "_blank" : undefined}
+											rel={embed.value ? "noopener" : undefined}
+										>
+											<PlayerHead player={b} size={20} />
+										</a>
+									))}
+								</span>
+							)}
+						</div>
+					)}
+					{(stats.length !== undefined || stats.area !== undefined) && (
+						<p class="popup-stats">
+							{stats.length !== undefined && (
+								<span>Length: {formatBlocks(stats.length)} blocks</span>
+							)}
+							{stats.perimeter !== undefined && (
+								<span>Perimeter: {formatBlocks(stats.perimeter)} blocks</span>
+							)}
+							{stats.area !== undefined && (
+								<span>Area: {formatBlocks(stats.area)} blocks²</span>
+							)}
+						</p>
+					)}
+					{page ? (
+						<PagePreview page={page} />
+					) : (
+						feature.popup && <PopupText text={feature.popup} />
+					)}
+					<div class="popup-footer">
+						{page && !page.deleted && (
+							<div class="popup-actions">
+								<ReadPage page={page} name={feature.name} />
+							</div>
+						)}
+						{editable && !page && (
+							<div class="popup-actions">
+								<button
+									type="button"
+									class="btn small popup-wiki"
+									title="Make a wiki page from this feature's text, and link the feature to it"
+									onClick={() =>
+										void createPageForFeature(feature.id, feature.name)
+									}
+								>
+									Create wiki page
+								</button>
+							</div>
+						)}
+						<div class="popup-actions">
 							<button
 								type="button"
 								class="btn small"
-								title="Measure from here"
+								title="Copy a link that opens the map at this feature"
 								onClick={() => {
-									popup.value = null;
-									measureFrom(spot);
+									const dim = dimSlug.value;
+									if (!dim) return;
+									const url = featureMapUrl({
+										id: feature.id,
+										dimension: dim,
+										center: [spot.x, spot.z],
+									});
+									void copyText(`${location.origin}${url}`, "Link copied");
 								}}
 							>
-								Measure
+								Copy link
 							</button>
-						)}
-					</div>
-					<div class="popup-actions">
-						{editable && (
+							<button
+								type="button"
+								class="btn small"
+								title="Copy as a Xaero's Minimap waypoint to paste in Minecraft chat"
+								onClick={() =>
+									copyWaypoint({ name: feature.name, ...spot, color: dye })
+								}
+							>
+								Copy waypoint
+							</button>
+							{!embed.value && (
+								<button
+									type="button"
+									class="btn small"
+									title="Measure from here"
+									onClick={() => {
+										popup.value = null;
+										measureFrom(spot);
+									}}
+								>
+									Measure
+								</button>
+							)}
+						</div>
+						<div class="popup-actions">
+							{editable && (
+								<button
+									type="button"
+									class="btn small"
+									onClick={() => {
+										popup.value = null;
+										editor.value = {
+											mode: "edit",
+											layerId: layer.id,
+											featureId: feature.id,
+										};
+									}}
+								>
+									Edit
+								</button>
+							)}
 							<button
 								type="button"
 								class="btn small"
 								onClick={() => {
-									popup.value = null;
-									editor.value = {
-										mode: "edit",
-										layerId: layer.id,
+									featureHistoryFor.value = {
 										featureId: feature.id,
+										title: featureTitle(feature),
 									};
 								}}
 							>
-								Edit
+								History
 							</button>
-						)}
-						<button
-							type="button"
-							class="btn small"
-							onClick={() => {
-								featureHistoryFor.value = {
-									featureId: feature.id,
-									title: featureTitle(feature),
-								};
-							}}
-						>
-							History
-						</button>
-						{editable && (
-							<button
-								type="button"
-								class="btn small danger"
-								onClick={async () => {
-									if (!confirm(`Delete "${featureTitle(feature)}"?`)) return;
-									popup.value = null;
-									await deleteFeature(feature.id);
-								}}
-							>
-								Delete
-							</button>
-						)}
+							{editable && (
+								<button
+									type="button"
+									class="btn small danger"
+									onClick={async () => {
+										if (!confirm(`Delete "${featureTitle(feature)}"?`)) return;
+										popup.value = null;
+										await deleteFeature(feature.id);
+									}}
+								>
+									Delete
+								</button>
+							)}
+						</div>
 					</div>
 				</div>
 			</div>

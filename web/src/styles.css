@@ -1635,6 +1635,8 @@ img.banner,
 	background: var(--s1);
 	border: var(--bw) solid var(--line);
 	box-shadow: var(--surface-shadow);
+	display: grid;
+	grid-template-rows: min-content 1fr;
 }
 
 .popup.below {
@@ -1646,17 +1648,28 @@ img.banner,
 	gap: 10px;
 	align-items: center;
 	min-height: 52px;
+	max-height: 100%;
 	padding: 10px 50px 8px 12px;
 	color: var(--head-fg);
 	background: var(--head-bg);
 	border-bottom: var(--bw) solid var(--line);
+}
+
+.popup h3 > span {
+	max-height: calc(var(--popup-room, none) / 2 - 10px - 8px);
 	overflow-wrap: anywhere;
+	overflow-y: auto;
 }
 
 .popup-close {
 	position: absolute;
 	top: 8px;
 	right: 8px;
+}
+
+.popup-content {
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
 .popup-meta {
@@ -1707,7 +1720,7 @@ img.banner,
 	overflow-y: auto;
 	margin: 8px 0 0;
 	padding: 0 12px 10px;
-	overscroll-behavior: contain;
+	overscroll-behavior: auto;
 }
 
 .popup-footer {
